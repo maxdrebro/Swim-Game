@@ -1,0 +1,32 @@
+{
+ "name": "Lane 4",
+ "short_name": "Lane 4",
+ "description": "A retro swimming game. Swim the races yourself or coach a team.",
+ "start_url": "./",
+ "scope": "./",
+ "display": "fullscreen",
+ "orientation": "landscape",
+ "background_color": "#0d1730",
+ "theme_color": "#0d1730",
+ "icons": [
+  {
+   "src": "icons/icon-180.png",
+   "sizes": "180x180",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icons/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icons/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ],
+ "id": "./"
+}
