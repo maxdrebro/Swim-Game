@@ -49,26 +49,27 @@
     levels: { easy: { zone: 1.35, pen: 0.6 }, normal: { zone: 1, pen: 1 }, hard: { zone: 0.75, pen: 1.25 } },
     // calibration by "node test/bots.js cal" (run it again after changing speeds or tanks): speed factor, then the time of a decent swim with the clock stretched by 0.95, 1.2, 1.5
     cal: /*CAL*/{
-      '50free': [1.0805,21.45,26.89,33.48],
-      '100free': [1.0003,47.67,59.95,74.73],
-      '200free': [0.8966,104.61,131.88,164.49],
-      '400free': [0.8588,225.3,284.76,355.1],
-      '800free': [0.836,463.13,585.38,730.54],
-      '1500free': [0.8166,889.78,1124.1,1403.26],
-      '50back': [1.0537,24.19,30.31,37.74],
-      '100back': [0.9789,52.98,66.62,83.02],
-      '200back': [0.886,114.81,144.59,180.39],
-      '50breast': [1.1205,26.66,33.51,41.88],
-      '100breast': [1.1046,58.28,73.62,92.16],
-      '200breast': [1.016,127.96,162.06,203.03],
-      '50fly': [0.9943,22.88,28.67,35.68],
-      '100fly': [0.9373,50.81,63.86,79.48],
-      '200fly': [0.8286,113.3,142.59,177.6],
-      '200im': [0.9976,115.66,145.68,181.89],
-      '400im': [0.9499,248.83,314.17,392.37]}/*END*/,
+      '50free': [1.0811,21.44,26.9,33.53],
+      '100free': [1.0009,47.68,59.95,74.7],
+      '200free': [0.8977,104.65,131.81,164.49],
+      '400free': [0.8586,226.11,285.02,355.78],
+      '800free': [0.8369,463.36,585.42,730.3],
+      '1500free': [0.8179,889.99,1124.55,1402.23],
+      '50back': [1.0533,24.2,30.34,37.76],
+      '100back': [0.9792,52.97,66.64,83.02],
+      '200back': [0.8859,114.86,144.72,180.57],
+      '50breast': [1.1205,26.68,33.53,41.89],
+      '100breast': [1.1034,58.4,73.85,92.38],
+      '200breast': [1.0161,128.05,162.23,203.06],
+      '50fly': [0.9945,22.88,28.7,35.7],
+      '100fly': [0.9374,50.84,63.91,79.52],
+      '200fly': [0.8292,113.4,142.59,177.55],
+      '200im': [0.9973,115.81,145.87,181.97],
+      '400im': [0.9501,249.3,314.54,392.64]}/*END*/,
     rhythm: 0.055,                                    // speed gained in full rhythm
-    flipZone: 3.6, flip: [0.9, 1.8], flipBest: [1.15, 1.5],     // metres from the wall
-    touchZone: 3.4, touch: [0.65, 1.6], touchBest: [0.85, 1.25],
+    flipZone: 4.6, flip: [0.9, 1.8], flipBest: [1.15, 1.5],     // metres from the wall
+    wallWarn: 12, slack: 0.45, slackHard: 0.9,                  // metres of warning before a wall, and how far outside the gold a press still counts as an early flip
+    touchZone: 4.2, touch: [0.65, 1.6], touchBest: [0.85, 1.25],
     kick: 2.12, breath: 3.9,                          // dolphin kick speed, and seconds before the breath runs short
     order: ['fly', 'back', 'breast', 'free']
   };
@@ -115,7 +116,7 @@
     const upZone = () => len ? T.upWall : T.up, mine = () => !relay || (me.leg === myLeg && (myLeg === 0 || legT0 > 0) && legEnd == null), out = () => me.finish != null || me.dq != null;
     const planNow = () => TUNE.plan[im ? 'im' + total : total][(len * POOL + d) / total > 0.85 ? 1 : 0];
     const last = () => (len + 1) * POOL >= total;
-    const toWall = () => POOL - d;
+    const toWall = () => POOL - d, slack = hard ? TUNE.slackHard : TUNE.slack;
     const say = (quality, what, text) => emit({ type: 'quality', lane: me.lane, quality, moment: what, text });
 
     const race = {
@@ -133,9 +134,10 @@
         if (me.state === 'turn') return { kind: 'flipping', held: held.size > 0 };
         if (lungeAt != null) return { kind: 'reaching' };
         const [zone, ok, best] = zoneOf();
-        if (toWall() < zone) { const f = m => clamp((zone - m) / zone, 0, 1); return { kind: last() ? 'touch' : openTurn() ? 'wall' : 'flip', t: f(toWall()), lo: f(ok[1]), hi: f(ok[0]), plo: f(best[1]), phi: f(best[0]) }; }
-        if (pulling != null) return { kind: 'kick', t: clamp(pulling / TUNE.kickSpan, 0, 1), lo: kickHold[0] / TUNE.kickSpan, hi: kickHold[1] / TUNE.kickSpan };
-        const z = goldNow(); return { kind: 'stroke', stroke: me.stroke, both: !!T.both, first: !next, side: T.both ? null : next, t: clamp(since / T.span, 0, 1), lo: z[0] / T.span, hi: z[1] / T.span, span: T.span, ref: T.ref };
+        if (toWall() < zone) { const f = m => clamp((zone - m) / zone, 0, 1); return { kind: last() ? 'touch' : openTurn() ? 'wall' : 'flip', wall: toWall(), soon: toWall() > ok[1] + 0.4, t: f(toWall()), lo: f(ok[1]), hi: f(ok[0]), plo: f(best[1]), phi: f(best[0]) }; }
+        const wall = toWall() < TUNE.wallWarn ? toWall() : null, end = last();
+        if (pulling != null) return { kind: 'kick', wall, end, t: clamp(pulling / TUNE.kickSpan, 0, 1), lo: kickHold[0] / TUNE.kickSpan, hi: kickHold[1] / TUNE.kickSpan };
+        const z = goldNow(); return { kind: 'stroke', wall, end, stroke: me.stroke, both: !!T.both, first: !next, side: T.both ? null : next, t: clamp(since / T.span, 0, 1), lo: z[0] / T.span, hi: z[1] / T.span, span: T.span, ref: T.ref };
       }
     };
 
@@ -159,6 +161,7 @@
         return;
       }
       if (me.state !== 'swim' || lungeAt != null) return;
+      if (toWall() < zoneOf()[0] && toWall() > zoneOf()[1][1] + slack) return; // just one more stroke tap, not a flip
       if (toWall() < zoneOf()[0]) return last() ? reach() : flip(false);
       if (!T.both) return tap(side, since);
       if (pulling != null) return; // already pulling

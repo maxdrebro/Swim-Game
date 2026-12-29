@@ -408,15 +408,15 @@
       const m = K.currentMeet(S); if (!m) return swimHome(); const pick = a.pick = a.pick || K.suggestEntries(S), left = m.max - pick.length;
       return {
         title: esc(m.name), sub: esc(m.place), back: true, right: `<span>${pick.length} of ${m.max}</span>`,
-        body: tip('enter', `Pick up to ${m.max}. A cut opens the next level.`) + `<div class="g4">${m.events.map(e => { const on = pick.includes(e.id), cut = (K.cuts(S).find(c => c.event === e.id) || {}).cut || (typeof e.cutFor === 'number' ? e.cutFor : 0); return `<button class="tile st t" style="gap:1px;padding:6px 10px" data-a="pick" data-id="${e.id}" aria-pressed="${on}" ${!on && left <= 0 ? 'data-full="1"' : ''}><span class="fx"><b class="big gr" data-fit style="white-space:nowrap;overflow:hidden">${ev(e.id).short}</b><small class="dim">${ord(e.rank)}</small></span><span class="fx"><b class="num gr">${LC.fmt(e.seed)}</b>${cut ? `<small class="hot num"><span class="wide">Cut </span>${LC.fmt(cut)}</small>` : ''}</span></button>`; }).join('')}</div>${m.relays?.length ? `<p class="dim" style="margin-top:10px">Relay picked by the coach: ${m.relays.map(x => ev(x).short).join(', ')}</p>` : ''}`,
-        foot: `<span class="dim cut gr">${esc(m.note || 'The place is where you rank on paper.')}</span>` + go('swimstart', 'Go', '', !pick.length)
+        body: tip('enter', `Pick up to ${m.max}. A cut opens the next level.`) + `<div class="g4">${m.events.map(e => { const on = pick.includes(e.id), cut = (K.cuts(S).find(c => c.event === e.id) || {}).cut || (typeof e.cutFor === 'number' ? e.cutFor : 0); return `<button class="tile st t" style="gap:1px;padding:6px 10px" data-a="pick" data-id="${e.id}" aria-pressed="${on}" ${!on && left <= 0 ? 'data-full="1"' : ''}><span class="fx"><b class="big gr" data-fit style="white-space:nowrap;overflow:hidden">${ev(e.id).short}</b><small class="dim">${ord(e.rank)}</small></span><span class="fx"><b class="num gr ${e.nt ? 'dim' : ''}">${e.nt ? 'No time' : LC.fmt(e.seed)}</b>${cut ? `<small class="hot num"><span class="wide">Cut </span>${LC.fmt(cut)}</small>` : ''}</span></button>`; }).join('')}</div>${m.relays?.length ? `<p class="dim" style="margin-top:10px">Relay picked by the coach: ${m.relays.map(x => ev(x).short).join(', ')}</p>` : ''}`,
+        foot: `<span class="dim cut gr">${esc(m.note || 'The place is a guess at where you would finish.')}</span>` + go('swimstart', 'Go', '', !pick.length)
       };
     },
     raced(a) {
       const r = a.r, nx = K.nextRace(S), notes = r.notes || [];
       return {
         title: esc(ev(r.event).short), sub: esc(r.round || ''),
-        body: `<div class="split" style="--cols:1fr 1.15fr"><div class="st mid" style="gap:14px"><b class="px xxl ${r.place <= 3 && !r.dq ? 'hot' : ''}">${r.dq ? 'DQ' : ord(r.place)}</b><b class="px l num">${r.dq ? '--' : LC.fmt(r.time)}</b><span class="fx wrap">${r.pb ? tag('Best time', 'gold') : ''}${r.made ? tag('Through', 'good') : ''}${r.pb && r.before ? `<span class="good num">${(r.time - r.before).toFixed(2)}</span>` : !r.dq && r.before && !r.relay ? `<span class="dim num">+${(r.time - r.before).toFixed(2)} on your best</span>` : ''}${r.split ? `<span class="dim num">Your leg ${LC.fmt(r.split)}</span>` : ''}</span></div>
+        body: `<div class="split" style="--cols:1fr 1.15fr"><div class="st mid" style="gap:14px"><b class="px xxl ${r.place <= 3 && !r.dq ? 'hot' : ''}">${r.dq ? 'DQ' : ord(r.place)}</b><b class="px l num">${r.dq ? '--' : LC.fmt(r.time)}</b><span class="fx wrap">${r.pb ? tag(r.before ? 'Best time' : 'First time', r.before ? 'gold' : '') : ''}${r.made ? tag('Through', 'good') : ''}${r.pb && r.before ? `<span class="good num">${(r.time - r.before).toFixed(2)}</span>` : !r.dq && r.before && !r.relay ? `<span class="dim num">+${(r.time - r.before).toFixed(2)} on your best</span>` : ''}${r.split ? `<span class="dim num">Your leg ${LC.fmt(r.split)}</span>` : ''}</span></div>
           <div class="st mid">${notes.slice(0, 4).map(n => `<div class="fx">${icon({ pb: 'stopwatch', cut: 'star', win: 'trophy', medal: medalIcon(r.medal || r.place), rival: 'people', final: 'whistle', team: 'people', record: 'trophy', dq: 'whistle' }[n.kind] || 'heart', 'm')}<span class="gr">${esc(n.text)}</span></div>`).join('') || (r.rows || []).slice(0, 5).map(x => `<div class="fx ${x.me ? 'hot' : ''}"><span style="width:24px">${x.place || ''}</span><span class="gr cut">${esc(x.name)}</span><b class="num">${LC.fmt(x.time)}</b></div>`).join('')}</div></div>`,
         foot: nx ? go('nextrace', 'Next race') : go('meetdone', 'Finish meet'), after: () => { if (r.medal === 1 || (r.cuts || []).length) confetti(); }
       };
@@ -498,8 +498,8 @@
     return `<div class="rows" style="--rh:34px">${L.map((t, i) => scoreRow(m, t, max, i + 1)).slice(0, few || 9).join('')}</div>`;
   }
   const lastRow = (r, i) => `<div class="${r.mine ? 'me' : ''}"><span style="width:20px">${r.dq ? '-' : r.place}</span><span class="gr cut">${esc(r.name)}${r.mine ? '' : ` <small class="dim">${esc(r.team)}</small>`}</span>${(r.tags || []).slice(0, 1).map(t => tag(t, 'gold')).join('')}<b class="num">${r.dq ? 'DQ' : LC.fmt(r.time)}</b><span class="good num" style="width:26px;text-align:right">${r.pts ? '+' + r.pts : ''}</span></div>`;
-  function laneRows(L, ctrl) {
-    return `<div class="rows lanes">${L.slice().sort((x, y) => x.lane - y.lane).map(l => `<div class="${l === ctrl ? 'me' : ''}"><span class="ln">${l.lane}</span><span class="gr cut">${esc(l.name)}</span><small class="dim">${esc(l.team)}</small><b class="num" style="min-width:62px;text-align:right">${LC.fmt(l.seed ?? null)}</b></div>`).join('')}</div>`;
+  function laneRows(L, ctrl, nt) {
+    return `<div class="rows lanes">${L.slice().sort((x, y) => x.lane - y.lane).map(l => `<div class="${l === ctrl ? 'me' : ''}"><span class="ln">${l.lane}</span><span class="gr cut">${esc(l.name)}</span><small class="dim">${esc(l.team)}</small><b class="num" style="min-width:62px;text-align:right">${l === ctrl && nt ? 'NT' : LC.fmt(l.seed ?? null)}</b></div>`).join('')}</div>`;
   }
   function coachRace(a) {
     const r = C.nextRace(S), m = S.schedule.find(x => x.week === S.week), LR = S.meetRun.results, last = LR[LR.length - 1];
@@ -607,7 +607,7 @@
       title: `Race ${r.index} of ${r.total}`, sub: esc(meet.name || ''),
       body: `<div class="split" style="--cols:1fr 1.1fr"><div class="st" style="gap:7px"><div><span class="hot">${esc(r.round)}${r.playerLeg != null && e.relay ? `, you swim leg ${r.playerLeg + 1}` : ''}</span><h2 class="px xl" data-fit style="white-space:nowrap;overflow:hidden">${e.short}</h2></div><div class="fx" style="gap:20px">${[['Lane', r.lane ?? me.lane], ['Your best', LC.fmt(r.records.pb)], ['World', LC.fmt(r.records.wr)]].map(([l, t]) => `<span style="line-height:1.05"><small class="dim">${l}</small><br><b class="big num">${t}</b></span>`).join('')}</div>
         ${!e.relay && e.dist >= 400 ? '<span class="hot" style="line-height:1.1">Key parts: you swim the start, the middle and the last 100.</span>' : ''}${rv ? `<div class="fx top" style="margin-top:4px">${who ? face(who, who.team) : ''}<span class="gr" style="line-height:1.12"><b>${esc(rv.name)}</b> <b class="num ${rv.w >= rv.l ? 'good' : 'bad'}">${rv.w}-${rv.l}</b><br><span class="dim">${esc(rv.line || '')}</span></span></div>` : `<p class="dim">${esc(r.subtitle || '')}</p>`}</div>
-        <div>${laneRows(r.simOpts.lanes, me)}</div></div>`,
+        <div>${laneRows(r.simOpts.lanes, me, !e.relay && !r.records.pb)}</div></div>`,
       foot: btn('quick', 'Quick result') + (!e.relay && e.dist >= 400 ? btn('autoswim', 'Auto') + btn('run', 'Swim it all') + go('keyswim', 'Key parts') : btn('autoswim', 'Watch on auto') + go('run', 'Swim'))
     };
   }
@@ -616,7 +616,7 @@
     return {
       title: esc(R.name), sub: 'Meet over',
       body: `<div class="split"><div class="st" style="gap:12px">${R.unlocked ? `<b class="px l hot" style="line-height:1.35">Up to ${esc(R.unlocked.name)}</b><p>${esc(R.unlocked.text || '')}</p>` : ''}${R.unlocked ? '' : `<p class="big">${esc(R.text)}</p>`}<div class="fx" style="gap:20px">${[['gold', R.medals.g], ['silver', R.medals.s], ['bronze', R.medals.b]].filter(x => x[1]).map(([k, n]) => `<span class="fx">${icon('medal ' + k, 'm')}<b class="px l">${n}</b></span>`).join('')}</div><div class="fx" style="gap:24px;margin-top:-4px">${[['Best times', R.pbs], ['Fame', '+' + Math.round(R.fame)]].map(([l, v]) => `<span><small class="dim">${l}</small><br><b class="px l">${v}</b></span>`).join('')}</div></div>
-        <div class="rows">${L.slice(0, 6).map(x => `<div class="${x.place && x.place <= 3 ? 'me' : ''}"><b class="px" style="width:72px">${x.place ? ord(x.place) : 'DQ'}</b><span class="gr cut">${ev(x.event).short}${x.round === 'Heat' ? ' <small class="dim">heat</small>' : ''}</span>${x.pb ? tag('Best', 'gold') : ''}<b class="num">${LC.fmt(x.time)}</b></div>`).join('')}</div></div>`,
+        <div class="rows">${L.slice(0, 6).map(x => `<div class="${x.place && x.place <= 3 ? 'me' : ''}"><b class="px" style="width:72px">${x.place ? ord(x.place) : 'DQ'}</b><span class="gr cut">${ev(x.event).short}${x.round === 'Heat' ? ' <small class="dim">heat</small>' : ''}</span>${x.pb ? tag(x.first ? 'First' : 'Best', x.first ? '' : 'gold') : ''}<b class="num">${LC.fmt(x.time)}</b></div>`).join('')}</div></div>`,
       foot: go('aftermeet', 'Continue'), after: () => { if (R.unlocked || R.medals.g) confetti(); }
     };
   }

@@ -57,7 +57,8 @@
 .sw-tut b{grid-column:1/-1;font-family:"Press Start 2P",monospace;font-weight:400;font-size:14px;color:#ffd23f;line-height:1.5}.sw-tut .rv-btn{min-width:96px;background:#ffd23f}.sw-tut.sw-live{bottom:auto;top:84px;border-color:#6fd3f5;grid-template-columns:1fr}
 .rv-menu{position:absolute;inset:0;z-index:6;background:#0d1730ee;display:grid;place-content:center;gap:10px;grid-auto-rows:52px}.rv-menu .rv-btn{width:min(70vw,320px);font-size:19px}.rv-menu .rv-btn:first-child{background:#ffd23f}
 .sw-half{grid-area:stage;z-index:1;width:50%;touch-action:none}.sw-half.sw-r{justify-self:end}
-.sw-cue{grid-area:stage;align-self:start;justify-self:center;z-index:2;margin-top:34px;width:min(98%,520px);height:32px;display:flex;align-items:stretch;background:#14213d;border:3px solid #050b1a;pointer-events:none}
+.sw-wall{position:absolute;left:0;right:0;bottom:0;height:7px;background:#050b1a;display:none}.sw-cue.sw-near .sw-wall{display:block}.sw-wall i{position:absolute;inset:1px 0;background:#6fd3f5;transform-origin:0 0}.sw-cue.sw-turn .sw-wall i{background:#ffd23f}.sw-cue.sw-near{border-color:#6fd3f5}.sw-cue.sw-turn{border-color:#ffd23f}.rv-watch .sw-wall{display:none!important}
+.sw-cue{position:relative;grid-area:stage;align-self:start;justify-self:center;z-index:2;margin-top:34px;width:min(98%,520px);height:32px;display:flex;align-items:stretch;background:#14213d;border:3px solid #050b1a;pointer-events:none}
 .sw-lab{flex:0 0 42%;padding:0 8px;font-size:17px;line-height:25px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#dff2ff}
 .sw-lab.sw-good{background:#ffd23f;color:#14213d}.sw-lab.sw-ok{background:#3fae5a;color:#fff}.sw-lab.sw-bad{background:#e8433f;color:#fff}
 .sw-bar{flex:1;position:relative;background:#22345f;overflow:hidden}.sw-zone,.sw-best{position:absolute;top:0;bottom:0;background:#ffd23f}.sw-best{background:#fff6c9}
@@ -124,12 +125,12 @@
 <div class="rv-clock">0.00</div><div class="rv-dist"></div><canvas class="rv-map" width="54" height="19"></canvas>${swim ? '<button type="button" class="rv-btn rv-auto" aria-pressed="false">AUTO</button>' : ''}</div>
 <div class="rv-stage"><canvas class="rv-canvas"></canvas><div class="rv-banner"></div></div>
 <div class="sw-half sw-l" data-pad="L"></div><div class="sw-half sw-r" data-pad="R"></div>
-<div class="sw-cue"><div class="sw-lab"></div><div class="sw-bar"><div class="sw-zone"></div><div class="sw-best"></div><div class="sw-mark"></div></div><div class="rv-speed">${SPEEDS.map(x => `<button type="button" class="rv-btn" data-s="${x}" aria-label="Speed ${x} times">${x}x</button>`).join('')}</div></div>
+<div class="sw-cue"><div class="sw-lab"></div><div class="sw-bar"><div class="sw-zone"></div><div class="sw-best"></div><div class="sw-mark"></div></div><div class="sw-wall"><i></i></div><div class="rv-speed">${SPEEDS.map(x => `<button type="button" class="rv-btn" data-s="${x}" aria-label="Speed ${x} times">${x}x</button>`).join('')}</div></div>
 <div class="rv-lead"></div><div class="rv-info"><div class="rv-stat"><span>Energy</span><b class="sw-en"></b></div><div class="rv-energy"><div><div></div></div></div>${swim ? '<div class="rv-stat"><span>Rhythm</span><b class="rv-rate"></b></div><div class="rv-energy sw-rh"><div><div></div></div></div>' : '<div class="rv-stat rv-count"><span>Calls</span><b></b></div><div class="rv-plan"></div>'}</div>
 <button type="button" class="rv-btn sw-pad sw-l" data-pad="L" aria-label="${swim ? 'Left arm' : 'Hold'}"></button><button type="button" class="rv-btn sw-pad sw-r" data-pad="R" aria-label="${swim ? 'Right arm' : 'Go'}"></button>`;
     container.appendChild(root);
     const q = s => root.querySelector(s), stage = q('.rv-stage'), cv = q('.rv-canvas'), ctx = cv.getContext('2d', { alpha: false }), clockEl = q('.rv-clock'), distEl = q('.rv-dist'), map = q('.rv-map'), mctx = map.getContext('2d'),
-      leadEl = q('.rv-lead'), enEl = q('.rv-energy'), enBar = q('.rv-energy>div>div'), rhBar = q('.sw-rh>div>div'), rateEl = q('.rv-rate'), labEl = q('.sw-lab'), barEl = q('.sw-bar'), zoneEl = q('.sw-zone'), bestEl = q('.sw-best'), markEl = q('.sw-mark'), padL = q('.sw-pad.sw-l'), padR = q('.sw-pad.sw-r'), banner = q('.rv-banner'), planEl = q('.rv-plan'), countEl = q('.rv-count b'), spB = [...root.querySelectorAll('[data-s]')], autoB = q('.rv-auto'), pauseB = q('.rv-pause');
+      leadEl = q('.rv-lead'), enEl = q('.rv-energy'), enBar = q('.rv-energy>div>div'), rhBar = q('.sw-rh>div>div'), rateEl = q('.rv-rate'), labEl = q('.sw-lab'), cueEl = q('.sw-cue'), wallEl = q('.sw-wall i'), barEl = q('.sw-bar'), zoneEl = q('.sw-zone'), bestEl = q('.sw-best'), markEl = q('.sw-mark'), padL = q('.sw-pad.sw-l'), padR = q('.sw-pad.sw-r'), banner = q('.rv-banner'), planEl = q('.rv-plan'), countEl = q('.rv-count b'), spB = [...root.querySelectorAll('[data-s]')], autoB = q('.rv-auto'), pauseB = q('.rv-pause');
     const setTxt = (e, t) => { if (e._t !== t) { e._t = t; e.textContent = t; } }, setCls = (e, c, on) => { on = !!on; const k = '_' + c; if (e[k] !== on) { e[k] = on; e.classList.toggle(c, on); } };
 
     // ---------------------------------------------------------------- state
@@ -449,14 +450,21 @@
     }
     let homeT = 0; let hot = false;
     const TXT = { relay: ['Wait for the touch', 'WAIT', 'watch the wall'], wait: ['Wait for the beep', 'Wait', ''], go: ['Dive! Press and hold', 'DIVE', 'and hold'], flipping: ['Keep holding', 'HOLD', 'to kick'], flip: ['Press to flip, then hold', 'FLIP', 'then hold'], wall: ['Press to turn, then hold', 'TURN', 'then hold'], kick: ['Let go to kick', 'LET GO', 'to kick'], touch: ['Reach for the wall', 'TOUCH', ''], reaching: ['Reaching', 'TOUCH', ''] };
+    let wallTick = 9;
+    function wallHud(c) { // the wall counts down before the buttons change
+      const w = c && c.wall != null ? c.wall : null, turn = !!c && (c.kind === 'flip' || c.kind === 'wall' || c.kind === 'touch');
+      setCls(cueEl, 'sw-near', w != null); setCls(cueEl, 'sw-turn', turn); if (w == null) { wallTick = 9; return; }
+      wallEl.style.transform = `scaleX(${clamp(w / 12, 0, 1).toFixed(3)})`; const k = w > 9 ? 3 : w > 7 ? 2 : w > 5 ? 1 : 0; if (k < wallTick) { wallTick = k; if (k) snd('tap'); }
+    }
     function cueHud() { // timing bar and pads say the same thing in two places
-      if (sim.auto) { hot = false; setTxt(labEl, player.finish != null ? `${ORD[placeOf(player)]} in ${LC.fmt(player.finish)}` : 'On autopilot'); if (labEl._c !== '') { labEl._c = ''; labEl.className = 'sw-lab'; } for (const p of [padL, padR]) { if (p._w !== 'auto') { p._w = 'auto'; p.innerHTML = 'AUTO<small>tap to swim</small>'; } setCls(p, 'sw-next', false); setCls(p, 'sw-hot', false); } return; }
-      const c = sim.cue, pop_ = now < labUntil; let lab = '', l = ['LEFT', ''], r = ['RIGHT', ''], nl = false, nr = false; hot = false;
+      if (sim.auto) { hot = false; wallHud(null); setTxt(labEl, player.finish != null ? `${ORD[placeOf(player)]} in ${LC.fmt(player.finish)}` : 'On autopilot'); if (labEl._c !== '') { labEl._c = ''; labEl.className = 'sw-lab'; } for (const p of [padL, padR]) { if (p._w !== 'auto') { p._w = 'auto'; p.innerHTML = 'AUTO<small>tap to swim</small>'; } setCls(p, 'sw-next', false); setCls(p, 'sw-hot', false); } return; }
+      const c = sim.cue, pop_ = now < labUntil && !(sim.cue && sim.cue.wall != null && sim.cue.kind !== 'stroke' && sim.cue.kind !== 'kick'); wallHud(c); let lab = '', l = ['LEFT', ''], r = ['RIGHT', ''], nl = false, nr = false; hot = false;
       if (c) {
         const tx = TXT[c.kind] || TXT.wait;
         if (c.kind === 'stroke') { hot = c.t >= c.lo && c.t <= c.hi; nl = !c.side || c.side === 'L'; nr = !c.side || c.side === 'R'; if (c.both) { l = r = ['BOTH', c.stroke === 'breast' ? 'to pull' : 'together']; } const nm = { free: 'Free', back: 'Back', breast: 'Breast', fly: 'Fly' }[c.stroke]; lab = c.first ? `${nm}: ${c.both ? 'press both' : 'left and right'}` : (event.stroke === 'im' ? nm + ': ' : '') + (c.both ? c.stroke === 'breast' ? 'glide, then pull' : 'both arms' : c.side === 'L' ? 'left' : 'right'); lab = lab[0].toUpperCase() + lab.slice(1); }
         else if (c.kind === 'under') { hot = c.held && c.t >= c.lo && c.t <= c.hi; nl = nr = true; const w = !c.held ? ['UP', ''] : hot ? ['LET GO', 'to swim'] : c.t > c.hi ? ['LET GO', 'too long'] : ['HOLD', 'to kick']; l = r = w; lab = !c.held ? 'Coming up' : hot ? 'Let go now' : 'Hold to kick underwater'; }
-        else { nl = nr = c.kind !== 'wait' && c.kind !== 'relay'; hot = c.kind === 'go' || c.kind === 'flipping' || (c.lo != null && c.t >= c.lo && c.t <= c.hi); l = r = [tx[1], tx[2]]; lab = tx[0]; }
+        else { nl = nr = c.kind !== 'wait' && c.kind !== 'relay'; hot = c.kind === 'go' || c.kind === 'flipping' || (c.lo != null && c.t >= c.lo && c.t <= c.hi); l = r = [tx[1], tx[2]]; lab = tx[0]; if (c.soon) { nl = nr = false; l = r = ['WAIT', 'stop tapping']; lab = c.kind === 'touch' ? 'Get ready to touch' : c.kind === 'flip' ? 'Get ready to flip' : 'Get ready to turn'; } }
+        if (c.wall != null && (c.kind === 'stroke' || c.kind === 'kick')) lab = `${c.end ? 'Finish' : 'Wall'} in ${Math.ceil(c.wall)} m`;
         const z = c.lo != null; setCls(barEl, 'sw-tempo', c.kind === 'stroke');
         const key = z ? [c.lo, c.hi, c.plo ?? 0, c.phi ?? 0].map(v => v.toFixed(2)).join() : ''; if (barEl._k !== key) { barEl._k = key; const put = (e, a, b) => { e.style.left = a * 100 + '%'; e.style.width = (b - a) * 100 + '%'; }; put(zoneEl, c.lo || 0, c.hi || 0); put(bestEl, c.plo || 0, c.phi || 0); }
         markEl.style.visibility = z ? 'visible' : 'hidden'; if (z) markEl.style.transform = `translateX(${(c.t * barEl.clientWidth).toFixed(1)}px)`;
@@ -647,12 +655,12 @@
     swim: [DIVE, UNDER,
       { when: cue('stroke', c => c.first), title: 'Swim', text: 'Tap left, right, left, right. Each tap is one arm. Tap when the marker is in the colored zone.' },
       { when: at(24), title: 'Tempo', text: 'Early in the zone is fast but tiring. Late saves energy. Even taps build rhythm, and rhythm is free speed.' },
-      { when: at(41), title: 'The turn', text: 'Near the wall, stop tapping. Press once in the gold to flip, then keep holding to kick again.' },
+      { when: at(41), title: 'The turn', text: 'The top bar counts down to the wall. When the buttons say WAIT, stop tapping. Press in the gold to flip, then keep holding to kick.' },
       { when: at(70), title: 'Energy', text: 'The bar at the top right is your tank. If it runs out you slow right down, so save some for the last 25.' },
-      { when: at(92), title: 'The finish', text: 'Press once in the gold to reach for the wall.' }],
+      { when: at(92), title: 'The finish', text: 'Stop when it says WAIT. Then press once in the gold to reach for the wall.' }],
     strokes: [DIVE,
       { when: cue('stroke', c => c.stroke === 'fly' && c.first), title: 'Butterfly', text: 'Press both sides together, about once a second. Wait for the colored zone each time.' },
-      { when: at(42), title: 'Medley walls', text: 'Press once to touch the wall, then keep holding to push off and kick.' },
+      { when: at(42), title: 'Medley walls', text: 'When the buttons say WAIT, stop. Press once in the gold to touch, then keep holding to push off and kick.' },
       { when: cue('stroke', c => c.stroke === 'back' && c.first), title: 'Backstroke', text: 'Left, right, like freestyle but a little slower.' },
       { when: cue('stroke', c => c.stroke === 'breast' && c.first), title: 'Breaststroke', text: 'Press both sides to pull. Let go to kick. Then glide and wait for the zone.' },
       { when: cue('stroke', (c) => c.stroke === 'free' && c.first), title: 'Freestyle', text: 'Back to left, right. Give it everything that is left in the tank.' }],

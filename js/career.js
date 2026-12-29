@@ -154,7 +154,7 @@ HELPERS  overall(S.me) -> 0-99, topEvents(S,n) -> [eventIds], expected(S,eventId
   C.currentMeet = function (S) {
     const x = meetNow(S); if (!x) return null; const [lo, hi] = range(S, x), next = nextStage(S), size = x.heats ? 24 : 8;
     const list = allowed(S, x).map(id => {
-      const ev = LC.EVENTS[id], seed = seedOf(S, id), rate = 99 - (seed / ev.wr - 1) / 0.0042, o = { id, seed, rank: clamp(1 + Math.round((size - 1) * clamp((hi - rate) / (hi - lo), 0, 1)), 1, size) };
+      const ev = LC.EVENTS[id], seed = seedOf(S, id), rate = 99 - (seed / ev.wr - 1) / 0.0042, o = { id, seed, nt: !S.me.pb[id], rank: clamp(1 + Math.round((size - 1) * clamp((hi - rate) / (hi - lo), 0, 1)), 1, size) };
       if (next <= 6 && !(S.me.pb[id] <= cutTime(ev, next))) { o.cutFor = C.stageName(next); o.cut = cutTime(ev, next); } return o;
     });
     const note = x.kind === 'trials' ? 'Top 2 in a final make the Games team' : x.kind === 'games' ? 'You earned these events at Trials' : x.heats ? 'Heats first. The fastest 8 swim the final' : x.big ? 'The big one this season' : '';
@@ -287,7 +287,7 @@ HELPERS  overall(S.me) -> 0-99, topEvents(S,n) -> [eventIds], expected(S,eventId
     if (dq) { add('dq', dq === 'False start' ? 'False start. Everyone has one. Not everyone has it at a meet.' : `Disqualified: ${dq}`); S.mood = clamp(S.mood - 5, 0, 100); }
     if (time != null && !q.relay) {
       before = S.me.pb[q.ev] || null; pb = before == null || time < before;
-      if (pb) { S.me.pb[q.ev] = time; M.pbs++; S.seasonPbs++; S.mood = clamp(S.mood + 3, 0, 100); add('pb', before ? `Best time by ${(before - time).toFixed(2)}` : 'Your first official time in this event'); }
+      if (pb) { S.me.pb[q.ev] = time; if (before) { M.pbs++; S.seasonPbs++; } S.mood = clamp(S.mood + 3, 0, 100); add('pb', before ? `Best time by ${(before - time).toFixed(2)}` : 'Your first official time in this event'); }
       const st = nextStage(S); if (st <= 6) { const cut = cutTime(ev, st); if (time <= cut && !(before && before <= cut)) { cuts.push({ event: q.ev, next: C.stageName(st), cut }); add('cut', `${C.stageName(st)} cut made: ${LC.fmt(cut)}`); } }
     }
     if (time != null && time < wrOf(S, q.ev)) { S.wr[q.ev] = time; S.records++; add('record', 'A new world record!'); S.fame = clamp(S.fame + 6, 0, 100); }
@@ -306,7 +306,7 @@ HELPERS  overall(S.me) -> 0-99, topEvents(S,n) -> [eventIds], expected(S,eventId
       delete q.field;
     }
     if (q.relay && mine.legs) { split = mine.legs[n.playerLeg] && mine.legs[n.playerLeg].time; if (split) add('info', `Your leg: ${LC.fmt(split)}`); }
-    M.cuts.push(...cuts); M.races.push({ event: q.ev, round: q.round, place, time, pb, ...(medal ? { medal } : {}) }); M.i++;
+    M.cuts.push(...cuts); M.races.push({ event: q.ev, round: q.round, place, time, pb, ...(pb && before == null ? { first: true } : {}), ...(medal ? { medal } : {}) }); M.i++;
     return { event: q.ev, round: q.round, place, of: rows.length, time, dq, pb, before, ...(made !== undefined ? { made } : {}), relay: !!q.relay, ...(split ? { split } : {}), ...(medal ? { medal } : {}), notes, cuts, rows: rows.map(({ place, name, time, me }) => ({ place, name, time, me })) };
   };
   C.finishMeet = function (S) {

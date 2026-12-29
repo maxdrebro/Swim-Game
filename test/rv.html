@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><style>@font-face{font-family:"Jersey 15";src:url(../fonts/jersey15.woff2);size-adjust:118%}@font-face{font-family:"Press Start 2P";src:url(../fonts/pressstart2p.woff2)}body{margin:0;background:#000}#r{position:fixed;inset:0}</style></head><body><div id="r"></div>
+<script src="../js/data.js"></script><script src="../js/sim.js"></script><script src="../js/player.js"></script><script src="../js/core.js"></script><script src="../js/field.js"></script><script src="../js/art.js"></script><script src="../js/raceview.js"></script>
+<script>
+const q=new URLSearchParams(location.search),r=document.getElementById('r'),ev=q.get('ev')||'M100free';window.done=null;
+const fin=(x,a)=>{window.done=[x&&x.length,a]};
+if(q.get('tut'))window.V=LC.RaceView.tutorial(r,q.get('tut'),{onDone:()=>{window.done='tut'}});
+else if(q.get('coach')){const C=LC.Core,S=C.newCareer({coach:'T',seed:11,teamIndex:0,difficulty:'normal'}),m=C.currentMeet(S);m.events=[ev,...m.events.filter(x=>x!==ev)];C.startMeet(S);const n=C.nextRace(S);window.V=LC.RaceView.run(r,n.simOpts,{mode:'coach',title:LC.EVENTS[ev].short,subtitle:n.subtitle,records:n.records,onDone:fin,onQuit:()=>{window.done='quit'}})}
+else{const F=LC.makeField(ev,'medium',5),E=LC.EVENTS[ev];F.difficulty=q.get('d')||'normal';if(E.relay)for(const l of F.lanes){l.playerLeg=+(q.get('leg')||1);const R=E.legStrokes.map((st,i)=>LC.legRecord(E.legSex[i],E.legDist,st)),T=R.reduce((a,b)=>a+b,0);l.legs=R.map((x,i)=>({name:l.player&&i==l.playerLeg?'You':['Ann Reed','Bo Lind','Cy Marsh','Di Holt'][i],sex:E.legSex[i],target:l.target*x/T,tech:60,speed:60,endur:60,skin:i,hair:i}))}
+window.V=LC.RaceView.run(r,F,{mode:'swim',title:LC.EVENTS[ev].short,subtitle:'Practice',records:{},practice:true,key:!!q.get('key'),auto:!!q.get('auto'),onDone:fin})}
+</script></body></html>
