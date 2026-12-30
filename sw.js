@@ -1,5 +1,5 @@
 // Newest version when there is a signal, the saved copy when there is not.
-const NAME = 'lane4', FILES = ['./', 'index.html', 'manifest.webmanifest', 'fonts/jersey15.woff2', 'fonts/pressstart2p.woff2', 'icons/icon-180.png', ...['data', 'sim', 'field', 'player', 'core', 'career', 'art', 'raceview', 'ui'].map(f => `js/${f}.js`)];
+const NAME = 'lane4', FILES = ['./', 'index.html', 'manifest.webmanifest', 'fonts/jersey15.woff2', 'fonts/pressstart2p.woff2', 'icons/swim-180.png', ...['data', 'sim', 'field', 'player', 'core', 'career', 'art', 'raceview', 'ui'].map(f => `js/${f}.js`)];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
