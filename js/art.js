@@ -573,11 +573,39 @@
     const x = canvas.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(cv, 0, 0, w * k, h * k); return canvas;
   }
 
+  // Race night: a full grandstand, the scoreboard that carries the game's name, tall lights and a noisy deck.
+  // The board spans 5%-33% of the height; the page puts the logo on its upper part.
+  const TICKER = 'FINALS TONIGHT   -   SWIMMERS TAKE YOUR MARKS   -   NO RUNNING ON DECK   -   LANE 4 LOOKS FAST   -   LOST: ONE LEFT FLIPPER   -   POOL RECORD 47.02   -   ';
+  function venue(w, h, sky, deck) {
+    const rows = Math.max(3, Math.round((sky - h * 0.12) / 8)), strips = crowdStrips(w, rows, 21, ['#ffd23f', '#e8433f', '#6fd3f5']), top = sky - rows * 8 - 6;
+    const bw = Math.round(Math.min(w * 0.86, h * 1.6)), bx = Math.round((w - bw) / 2), by = Math.round(h * 0.05), bh = Math.round(h * 0.28), tk = 11;
+    const front = makeCanvas(w, sky + deck), f = front.getContext('2d'), R = (x, y, a, z, col) => { f.fillStyle = col; f.fillRect(Math.round(x), Math.round(y), Math.round(a), Math.round(z)); };
+    // rail between the stand and the deck, in plain panels
+    R(0, sky - 7, w, 7, '#14213d'); R(0, sky - 8, w, 1, '#c3d0de'); for (let x = 0, i = 0; x < w; x += 46, i++) { R(x, sky - 6, 45, 6, i % 2 ? '#24479a' : '#1d3a80'); R(x, sky - 6, 45, 1, i % 2 ? '#3a64bd' : '#2f55a8'); }
+    // scoreboard legs, frame, face, ticker slot
+    for (const lx of [bx + 16, bx + bw - 22]) { R(lx, by + bh, 6, sky - by - bh, '#0d1730'); R(lx + 1, by + bh, 2, sky - by - bh, '#3a5290'); }
+    R(bx - 1, by + 2, bw + 2, bh - 4, '#0a1226'); R(bx + 2, by - 1, bw - 4, bh + 2, '#0a1226'); R(bx, by + 1, bw, bh - 2, '#5a74b8'); R(bx + 1, by, bw - 2, bh, '#5a74b8'); R(bx + 2, by + 2, bw - 4, bh - 4, '#0a1226'); R(bx + 3, by + 3, bw - 6, bh - tk - 5, '#16265a');
+    for (let y = by + 3; y < by + bh - tk - 2; y += 3) R(bx + 3, y, bw - 6, 1, '#1a2d68'); R(bx + 3, by + bh - tk - 1, bw - 6, tk - 2, '#050b1a');
+    // tall lights at both ends
+    const lamps = [Math.round(Math.max(12, bx * 0.45)), Math.round(Math.min(w - 13, w - bx * 0.45))];
+    for (const x of lamps) { R(x - 1, 12, 3, sky - 12, '#0a1226'); R(x, 12, 1, sky - 12, '#4a5f98'); R(x - 10, 1, 21, 13, '#0a1226'); for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) { R(x - 9 + i * 5, 2 + j * 6, 4, 5, '#ffe9a0'); R(x - 9 + i * 5, 2 + j * 6, 3, 3, '#ffffff'); } }
+    // people on deck, kept clear of the middle so the water stays open
+    const folk = [], tops = ['#ffd23f', '#e8433f', '#ffffff', '#1fa39a', '#8d6bd1'], gap = Math.max(17, Math.round(w / 21)); let i = 0;
+    for (let x = 14; x < w - 8; x += gap, i++) { if ([3, 4, 8, 9].includes(i % 10)) continue; const off = i % 10 === 6; folk.push({ x, off, flip: x > w / 2, k: i, o: { skin: (i * 5) % 6, hair: (i * 7) % 6, top: off ? '#ffffff' : tops[i % 5 === 2 ? 3 : i % 5], legs: off ? '#14213d' : '#2b3558', long: i % 3 === 1, clip: off, cap: off ? undefined : i % 4 === 0 ? 0xffd23f : undefined } }); }
+    const tick = makeCanvas(textW(TICKER) + 4, 7); text(tick.getContext('2d'), TICKER, 0, 1, '#ffb52e');
+    return (c, t) => {
+      const beat = Math.floor(t * 2); c.drawImage(strips[2 + beat % 2], 0, top); c.globalAlpha = 0.3; c.fillStyle = '#0d1730'; c.fillRect(0, top + 6, w, sky - top - 6); c.globalAlpha = 1;
+      c.drawImage(front, 0, 0);
+      const tw = bw - 8, W = tick.width, o = Math.floor(t * 22) % W; for (let x = -o; x < tw; x += W) { const a = Math.max(0, -x), z = Math.min(W - a, tw - Math.max(0, x)); if (z > 0) c.drawImage(tick, a, 0, z, 7, bx + 4 + Math.max(0, x), by + bh - tk, z, 7); }
+      for (const p of folk) { const m = (beat + p.k * 3) % 8, pose = p.off ? (m < 4 ? 0 : 1) : m < 3 ? 2 : m < 5 ? 3 : m % 2; c.fillStyle = '#cdb27a'; c.fillRect(p.x - 5, sky + 8, 11, 1); c.drawImage(person(p.o, pose, p.flip), p.x - 12, sky + 7 - 28 - (pose === 2 && m === 1 ? 1 : 0)); }
+    };
+  }
+
   // Outdoor evening pool scene used by title() and pool()
   const sceneCache = new Map();
   function scene(c, w, h, t, o) {
-    const sky = o.plain ? 0 : Math.round(h * 0.36), deck = 10, py = sky + deck, ph = h - py, LH = clamp(Math.round(ph / Math.max(3, Math.round(ph / 30))), 16, 40), n = Math.ceil(ph / LH);
-    const key = [w, h, o.c1, o.plain].join(); let S = sceneCache.get(key);
+    const sky = o.plain ? 0 : Math.round(h * (o.venue ? 0.43 : 0.36)), deck = o.venue ? 12 : 10, py = sky + deck, ph = h - py, LH = clamp(Math.round(ph / Math.max(3, Math.round(ph / (o.venue ? 24 : 30)))), 16, 40), n = Math.ceil(ph / LH);
+    const key = [w, h, o.c1, o.plain, o.venue].join(); let S = sceneCache.get(key);
     if (!S) {
       if (sceneCache.size > 5) sceneCache.clear();
       const bg = makeCanvas(w, Math.max(1, py)), b = bg.getContext('2d'), R = (x, y, a, z, col) => { b.fillStyle = col; b.fillRect(Math.round(x), Math.round(y), Math.round(a), Math.round(z)); };
@@ -588,14 +616,14 @@
         // hills and stands
         for (let x = 0; x < w; x++) { const z = Math.round(sky * 0.13 + sin(x * 0.045) * sky * 0.045 + sin(x * 0.11 + 2) * 2); R(x, sky - z - 6, 1, z + 6, '#2b3a6e'); }
         for (let x = 0; x < w; x++) { const z = Math.round(6 + sin(x * 0.09 + 1) * 3 + sin(x * 0.31) * 1.5); R(x, sky - z, 1, z, '#1b2a55'); }
-        for (const fx of [0.12, 0.88]) { const x = Math.round(w * fx); R(x, sky * 0.42, 2, sky * 0.6, '#0d1730'); R(x - 7, sky * 0.42 - 7, 16, 8, '#0d1730'); for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) R(x - 5 + i * 5, sky * 0.42 - 6 + j * 3, 3, 2, '#fff6c8'); }
+        if (!o.venue) for (const fx of [0.12, 0.88]) { const x = Math.round(w * fx); R(x, sky * 0.42, 2, sky * 0.6, '#0d1730'); R(x - 7, sky * 0.42 - 7, 16, 8, '#0d1730'); for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) R(x - 5 + i * 5, sky * 0.42 - 6 + j * 3, 3, 2, '#fff6c8'); }
       }
       R(0, sky, w, deck, '#e9d3a3'); R(0, sky, w, 1, '#fff0cf'); for (let x = 0; x < w; x += 9) R(x, sky + 1, 1, deck - 4, '#d6bb84'); R(0, py - 4, w, 2, '#f2fbff'); R(0, py - 2, w, 2, '#0b3a6e');
       const frames = []; for (let f = 0; f < (o.plain ? 1 : TN); f++) frames.push(waterFrame(w, ph, f, (x, y) => { const q = ((y - Math.round(LH / 2)) % LH + LH) % LH; return q < Math.max(2, LH / 9) ? 0x1360a6 : -1; }, 0));
       const rope = makeCanvas(w + 12, 3), rc = rope.getContext('2d'); for (let x = 0; x < w + 12; x++) { const kx = x % 12, col = kx < 6 ? (o.c1 || '#e8433f') : '#f2fbff'; rc.fillStyle = kx % 6 === 5 ? mix(col, '#14213d', 0.35) : col; rc.fillRect(x, 0, 1, 2); rc.fillStyle = '#1674b6'; rc.fillRect(x, 2, 1, 1); }
-      S = { bg, frames, rope }; sceneCache.set(key, S);
+      S = { bg, frames, rope, v: o.venue ? venue(w, h, sky, deck) : null }; sceneCache.set(key, S);
     }
-    c.imageSmoothingEnabled = false; c.drawImage(S.bg, 0, 0); c.drawImage(S.frames[Math.floor(t * 7) % S.frames.length], 0, py);
+    c.imageSmoothingEnabled = false; c.drawImage(S.bg, 0, 0); if (S.v) S.v(c, t); c.drawImage(S.frames[Math.floor(t * 7) % S.frames.length], 0, py);
     const teams = [['#e8433f', '#ffffff'], [o.c1 || '#ffd23f', o.c2 || '#14213d'], ['#3fae5a', '#ffd23f'], ['#8d6bd1', '#ffffff'], ['#f08a3c', '#14213d'], ['#14213d', '#6fd3f5']], strokes = ['fly', 'free', 'back', 'breast'], z = LH >= 32 ? 2 : 1;
     for (let i = 0; i < n; i++) {
       const y = py + i * LH; if (i) c.drawImage(S.rope, -(i % 2) * 6, y - 1 + (sin(t * 2 + i) > 0.4 ? 1 : 0));
@@ -618,7 +646,7 @@
       const cw = canvas.clientWidth || canvas.width, ch = canvas.clientHeight || canvas.height, dpr = Math.min(4, g.devicePixelRatio || 1), W = Math.round(cw * dpr), H = Math.round(ch * dpr);
       if (!W || !H) return; const k = Math.max(1, Math.round(Math.min(W / 150, H / 170))); const w = Math.ceil(W / k), h = Math.ceil(H / k);
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; } if (low.width !== w || low.height !== h) { low.width = w; low.height = h; }
-      scene(lc, w, h, t, {}); const c = canvas.getContext('2d'); c.imageSmoothingEnabled = false; c.drawImage(low, 0, 0, w * k, h * k);
+      scene(lc, w, h, t, { venue: true }); const c = canvas.getContext('2d'); c.imageSmoothingEnabled = false; c.drawImage(low, 0, 0, w * k, h * k);
     };
     raf = requestAnimationFrame(frame);
     return { stop() { alive = false; cancelAnimationFrame(raf); } };

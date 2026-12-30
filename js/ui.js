@@ -237,7 +237,7 @@
     const el = $('title');
     const last = DB.slots.map((d, i) => [d, i]).filter(x => x[0]).sort((x, y) => (y[0].savedAt || 0) - (x[0].savedAt || 0))[0];
     const key = (a, label, small, ic, cls = '', attr = '') => `<button class="tkey ${cls}" data-a="${a}" ${attr}>${ic ? icon(ic) : ''}<span><b>${label}</b>${small ? `<small>${small}</small>` : ''}</span></button>`;
-    el.innerHTML = `<canvas aria-hidden="true"></canvas><h1 class="logo ${NAME.join('').length > 9 ? 'two' : ''}" aria-label="${NAME.join(' ')}"><span aria-hidden="true">${NAME[0]}</span><b aria-hidden="true">${NAME[1]}</b></h1>
+    el.innerHTML = `<canvas aria-hidden="true"></canvas><h1 class="logo" aria-label="${NAME.join(' ')}"><span aria-hidden="true">${NAME[0]}</span><b aria-hidden="true">${NAME[1]}</b></h1>
       <div class="keys">${key('open', 'Practice', '', 'stopwatch', '', 'data-id="practice"')}${last ? key('continue', 'Continue', `${esc(last[0].name)}, season ${last[0].S.season | 0}`, '', 'main', `data-v="${last[1]}"`) + key('slots', 'My games', '', 'trophy') : key('slots', 'Play', '', '', 'main')}</div>`;
     if (titleScene) titleScene.stop();
     try { titleScene = Art.title(el.querySelector('canvas')); } catch (e) { titleScene = null; }
