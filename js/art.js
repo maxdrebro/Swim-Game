@@ -604,7 +604,9 @@
   // Outdoor evening pool scene used by title() and pool()
   const sceneCache = new Map();
   function scene(c, w, h, t, o) {
-    const sky = o.plain ? 0 : Math.round(h * (o.venue ? 0.43 : 0.36)), deck = o.venue ? 12 : 10, py = sky + deck, ph = h - py, LH = clamp(Math.round(ph / Math.max(3, Math.round(ph / (o.venue ? 24 : 30)))), 16, 40), n = Math.ceil(ph / LH);
+    const deck = o.venue ? 12 : 10; let sky = o.plain ? 0 : Math.round(h * (o.venue ? 0.43 : 0.36)), py = sky + deck, ph = h - py, LH = clamp(Math.round(ph / Math.max(3, Math.round(ph / (o.venue ? 24 : 30)))), 16, 40), n = Math.ceil(ph / LH);
+    // on the title every lane is whole and the same height: the deck line moves to suit, and a last rope closes the bottom edge
+    if (o.venue) { n = Math.max(3, Math.round(ph / LH)); LH = Math.round((ph - 2) / n); ph = n * LH + 2; py = h - ph; sky = py - deck; }
     const key = [w, h, o.c1, o.plain, o.venue].join(); let S = sceneCache.get(key);
     if (!S) {
       if (sceneCache.size > 5) sceneCache.clear();
@@ -626,7 +628,7 @@
     c.imageSmoothingEnabled = false; c.drawImage(S.bg, 0, 0); if (S.v) S.v(c, t); c.drawImage(S.frames[Math.floor(t * 7) % S.frames.length], 0, py);
     const teams = [['#e8433f', '#ffffff'], [o.c1 || '#ffd23f', o.c2 || '#14213d'], ['#3fae5a', '#ffd23f'], ['#8d6bd1', '#ffffff'], ['#f08a3c', '#14213d'], ['#14213d', '#6fd3f5']], strokes = ['fly', 'free', 'back', 'breast'], z = LH >= 32 ? 2 : 1;
     for (let i = 0; i < n; i++) {
-      const y = py + i * LH; if (i) c.drawImage(S.rope, -(i % 2) * 6, y - 1 + (sin(t * 2 + i) > 0.4 ? 1 : 0));
+      const y = py + i * LH; if (i) c.drawImage(S.rope, -(i % 2) * 6, y - 1 + (!o.venue && sin(t * 2 + i) > 0.4 ? 1 : 0));
       const st = strokes[i % 4], K = look({ c1: teams[i % 6][0], c2: teams[i % 6][1], skin: [1, 4, 0, 3, 2, 5][i % 6], hair: i % 6, sex: i % 2 ? 'F' : 'M' });
       const sp = [27, 31, 24, 19][i % 4], span = w + 90, x = o.plain ? w * [0.34, 0.68, 0.5, 0.25][i % 4] : ((t * sp + i * 83 + 60) % span) - 45, ph2 = frac(t * [0.85, 0.8, 0.75, 0.72][i % 4] + i * 0.3), cy = y + Math.round(LH / 2);
       // wake
@@ -635,6 +637,7 @@
       c.drawImage(im, Math.round(x - AX), Math.round(cy - AY));
       for (let q = 0; q < 7; q++) { const u = frac(t * 3 + q / 7), dir = q % 2 ? 1 : -1; c.fillStyle = '#f2fbff'; c.fillRect(Math.round(x - 15 - u * 6), Math.round(cy - sin(u * PI) * 5 + dir), 1 + (q % 2), 1); }
     }
+    if (o.venue) c.drawImage(S.rope, -(n % 2) * 6, py + n * LH - 1);
     void z;
   }
   // Animated title backdrop. Keeps the canvas crisp at any size; the top third is quiet sky for the logo.
