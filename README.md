@@ -1,4 +1,4 @@
-# Lane 4
+# Pixel Swim
 
 A retro swimming game for phones, played sideways. Be a swimmer and race every event with two thumbs, or be the coach and build a team.
 

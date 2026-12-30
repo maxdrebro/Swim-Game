@@ -232,7 +232,7 @@
   function toast(text, no) { toastAt = Date.now(); const d = document.createElement('div'); d.textContent = text; if (no) { d.className = 'no'; snd('bad'); } $('toast').replaceChildren(d); setTimeout(() => d.remove(), Math.max(2200, Math.min(4200, text.length * 60))); }
   function ask(head, text, yes, fn) { onYes = fn; pop(`<h2 class="px l">${head}</h2><p>${text}</p><div class="acts">${btn('close', 'Go back')}${btn('yes', yes, 'red')}</div>`); }
 
-  const NAME = LC.TITLE || ['Lane', '4'];
+  const NAME = LC.TITLE || ['Pixel', 'Swim'];
   function drawTitle() {
     const el = $('title');
     const last = DB.slots.map((d, i) => [d, i]).filter(x => x[0]).sort((x, y) => (y[0].savedAt || 0) - (x[0].savedAt || 0))[0];
@@ -813,7 +813,7 @@
     async copycode() { const t = $('code'); let ok = false; try { await navigator.clipboard.writeText(t.value); ok = true; } catch (e) { try { t.focus(); t.select(); t.setSelectionRange(0, t.value.length); ok = document.execCommand('copy'); } catch (x) { /* shown for copying by hand */ } } toast(ok ? 'Copied.' : 'Select the code and copy it.', !ok); },
     pastecode() { pop(`<h2 class="px">Paste a save code</h2><textarea class="field" id="code" aria-label="Save code" autocomplete="off" spellcheck="false"></textarea><p class="dim">This replaces all games on this device.</p><div class="acts">${btn('close', 'Cancel')}${go('usecode', 'Restore')}</div>`, { top: true }); },
     async usecode() {
-      let d = null; try { d = await readCode($('code').value); } catch (e) { /* not a code */ } if (!d) return toast('That is not a Lane 4 code.', true);
+      let d = null; try { d = await readCode($('code').value); } catch (e) { /* not a code */ } if (!d) return toast('That is not a Pixel Swim code.', true);
       DB = d; cur = -1; S = null; mode = null; applySound(); Save.now(); closePop(); ACTIONS.slots(); toast('Your games are back.');
     },
     usecloud() { closePop(); closeRace(); useCloud(Save.cloud); ACTIONS.slots(); }, keeplocal() { closePop(); Save.now(); },
