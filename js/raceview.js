@@ -520,7 +520,7 @@
     const L = []; const on = (t, n, f, o) => { t.addEventListener(n, f, o); L.push([t, n, f, o]); };
     const stop = e => { if (e.cancelable) e.preventDefault(); };
     const fingers = new Map(), padOf = { L: padL, R: padR };
-    const down = (id, side) => { if (board || fingers.has(id)) return; if (Au) Au.unlock(); fingers.set(id, side); setCls(padOf[side], 'sw-down', true); if (paused) return; if (!swim) { if (sim.call(side === 'L' ? 'hold' : 'go')) events(); return; } if (sim.auto) { keyOn = false; setAuto(false); fingers.set(id, side); setCls(padOf[side], 'sw-down', true); const c = sim.cue; if (c && (c.kind === 'under' || c.kind === 'flipping')) sim.press(side); return; } sim.press(side); events(); };
+    const down = (id, side) => { if (board || fingers.has(id)) return; if (Au) Au.unlock(); fingers.set(id, side); setCls(padOf[side], 'sw-down', true); if (paused) return; if (!swim) { if (sim.call(side === 'L' ? 'hold' : 'go')) events(); return; } if (sim.auto) { setAuto(false); fingers.set(id, side); setCls(padOf[side], 'sw-down', true); const c = sim.cue; if (c && (c.kind === 'under' || c.kind === 'flipping')) sim.press(side); return; } sim.press(side); events(); };
     const up = id => { const side = fingers.get(id); if (!side) return; fingers.delete(id); if (![...fingers.values()].includes(side)) setCls(padOf[side], 'sw-down', false); if (![...fingers.values()].includes(side)) { if (swim) { sim.release(side); events(); } } };
     root.querySelectorAll(swim ? '[data-pad]' : '.sw-pad').forEach(e => on(e, 'pointerdown', x => { stop(x); down(x.pointerId, e.dataset.pad); }));
     on(g, 'pointerup', e => up(e.pointerId)); on(g, 'pointercancel', e => up(e.pointerId));
@@ -531,7 +531,7 @@
     function setSpeed(x) { speed = x; spB.forEach(b => { const o = +b.dataset.s === x; b.classList.toggle('rv-on', o); b.setAttribute('aria-pressed', o); }); }
     spB.forEach(b => on(b, 'click', () => { if (Au) Au.unlock(); snd('tap'); setSpeed(+b.dataset.s); b.blur(); }));
     function setAuto(o) { sim.auto = o; setSpeed(1); fingers.clear(); setCls(padL, 'sw-down', false); setCls(padR, 'sw-down', false); setCls(autoB, 'rv-on', o); autoB.setAttribute('aria-pressed', o); say(o ? 'Autopilot' : 'You have it!', 1); }
-    if (autoB) { on(autoB, 'click', () => { snd('tap'); keyOn = false; setAuto(!sim.auto); autoB.blur(); }); if (opt.auto) setCls(autoB, 'rv-on', true); if (tutor) autoB.style.display = 'none'; }
+    if (autoB) { on(autoB, 'click', () => { snd('tap'); setAuto(!sim.auto); autoB.blur(); }); if (opt.auto) setCls(autoB, 'rv-on', true); if (tutor) autoB.style.display = 'none'; }
     // pause menu
     if (!swim) { padL.innerHTML = 'HOLD<small>save energy</small>'; padR.innerHTML = 'GO!<small>attack</small>'; }
     let menu = null, readyT = 0; // a breath to get your thumbs back in place
@@ -607,7 +607,7 @@
       if (tutor) tutorial();
       if (readyT > 0) { readyT -= dt; if (sim.steady) sim.steady(0.9); }
       if (!paused && readyT <= 0) { let adv = dt * (watching() ? speed : 1) * tutSlow; if (player && !tutor && (player.finish != null || player.dq) && sim.phase === 'racing') { homeT += dt; if (homeT > 2.5) adv = Math.max(adv, dt * 8); } while (adv > 1e-9) { const x = Math.min(0.25, adv); sim.step(x); adv -= x; } }
-      keyMoments(); trackSwim();
+      trackSwim();
       if (falseAt && now - falseAt > 1.7) { restart(); return; }
       const f = focusOf(); if (speed > 1 && !watching()) setSpeed(1);
       if (set.autoSlow !== false && watching() && !slowed && totalM > 100 && f.dist >= totalM - 50) { slowed = true; if (speed > 1) { setSpeed(1); say('Last 50', 1.5); } }
@@ -643,16 +643,6 @@
       if (st.until) { tutLive = st; tutSlow = st.slow || 0.5; return; }
       paused = true; for (const id of [...fingers.keys()]) up(id);
       tutBox.querySelector('button').addEventListener('click', () => { snd('tap'); if (Au) Au.unlock(); tutBox.remove(); tutBox = null; paused = false; });
-    }
-    // Key moments: you swim the start, the middle and the finish of a long race; the autopilot takes the lengths between
-    let keyOn = !!opt.key && swim && !event.relay && totalM >= 400, keyWarn = false;
-    const KEYS_ = keyOn ? [[0, 70], [totalM / 2 - 5, totalM / 2 + 65], [totalM - 105, totalM + 9]] : [];
-    function keyMoments() {
-      if (!keyOn || sim.phase !== 'racing' || player.finish != null || player.dq) return;
-      const d = player.dist, inKey = KEYS_.some(([a, b]) => d >= a && d < b), next = KEYS_.find(k => k[0] > d), ok = player.state === 'swim';
-      if (inKey && sim.auto && ok) { setAuto(false); keyWarn = false; say(d > totalM - 110 ? 'Last 100, go!' : 'You swim!', 1.6); snd('whistle'); }
-      else if (!inKey && !sim.auto && ok) { setAuto(true); setSpeed(8); say('Autopilot', 1); }
-      else if (sim.auto && next && !keyWarn && next[0] - d < 12) { keyWarn = true; setSpeed(1); say('Get ready', 2.2); }
     }
     let current = null; function restart() { api.destroy(); current = run(container, { ...simOpts, seed: (simOpts.seed || 1) + 1 }, opt); }
     setSpeed(1); resize(); if (!art) requestAnimationFrame(resize); raf = requestAnimationFrame(frame);

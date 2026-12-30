@@ -232,11 +232,13 @@
   function toast(text, no) { toastAt = Date.now(); const d = document.createElement('div'); d.textContent = text; if (no) { d.className = 'no'; snd('bad'); } $('toast').replaceChildren(d); setTimeout(() => d.remove(), Math.max(2200, Math.min(4200, text.length * 60))); }
   function ask(head, text, yes, fn) { onYes = fn; pop(`<h2 class="px l">${head}</h2><p>${text}</p><div class="acts">${btn('close', 'Go back')}${btn('yes', yes, 'red')}</div>`); }
 
+  const NAME = LC.TITLE || ['Lane', '4'];
   function drawTitle() {
     const el = $('title');
-    el.innerHTML = `<canvas aria-hidden="true"></canvas><button class="all" data-a="slots" aria-label="Start"></button>
-      <h1 class="logo" aria-label="Lane 4"><span aria-hidden="true">LANE</span><b aria-hidden="true">4</b></h1><div class="press" aria-hidden="true"><span>Tap to start</span></div>
-      ${btn('open', 'Practice pool', '', 'data-id="practice"')}`;
+    const last = DB.slots.map((d, i) => [d, i]).filter(x => x[0]).sort((x, y) => (y[0].savedAt || 0) - (x[0].savedAt || 0))[0];
+    const key = (a, label, small, ic, cls = '', attr = '') => `<button class="tkey ${cls}" data-a="${a}" ${attr}>${ic ? icon(ic) : ''}<span><b>${label}</b>${small ? `<small>${small}</small>` : ''}</span></button>`;
+    el.innerHTML = `<canvas aria-hidden="true"></canvas><h1 class="logo ${NAME.join('').length > 9 ? 'two' : ''}" aria-label="${NAME.join(' ')}"><span aria-hidden="true">${NAME[0]}</span><b aria-hidden="true">${NAME[1]}</b></h1>
+      <div class="keys">${key('open', 'Practice', '', 'stopwatch', '', 'data-id="practice"')}${last ? key('continue', 'Continue', `${esc(last[0].name)}, season ${last[0].S.season | 0}`, '', 'main', `data-v="${last[1]}"`) + key('slots', 'My games', '', 'trophy') : key('slots', 'Play', '', '', 'main')}</div>`;
     if (titleScene) titleScene.stop();
     try { titleScene = Art.title(el.querySelector('canvas')); } catch (e) { titleScene = null; }
   }
@@ -328,7 +330,7 @@
         title: 'Practice pool', back: true, team: CLUBC, right: `<button class="btn sm" data-a="prwho">Swim as: ${esc(who.name)}</button>`,
         body: `<div class="st mid" style="height:100%;gap:9px">${set('Stroke', seg('pr', STROKES.map(([k, l]) => ['st:' + k, l]), 'st:' + p.st))}${set('Meters', seg('pr', D.map(d => ['d:' + d, d]), 'd:' + p.d))}
           <div class="g2" style="gap:20px">${set('Race', seg('pr', [['sex:F', 'Women', who.S && p.sex !== 'F'], ['sex:M', 'Men', who.S && p.sex !== 'M']], 'sex:' + p.sex))}${set('Controls', seg('pr', [['df:easy', 'Easy'], ['df:normal', 'Normal'], ['df:hard', 'Hard']], 'df:' + p.df))}</div>${set('Rivals', seg('pr', Object.entries(LC.LEVELS).map(([k, l]) => ['lv:' + k, l.name]), 'lv:' + p.lv))}</div>`,
-        foot: btn('lessons', 'Tutorials') + (best ? btn('ghost', `Ghost ${DB.settings.ghost === false ? 'off' : 'on'}`) + `<span class="num" style="line-height:1.05"><small class="dim">Best</small><br><b>${LC.fmt(best.t)}</b></span>` : '') + '<span class="gr"></span>' + (p.d >= 400 ? btn('practicekey', 'Key parts') : '') + go('practice', 'Swim')
+        foot: btn('lessons', 'Tutorials') + (best ? btn('ghost', `Ghost ${DB.settings.ghost === false ? 'off' : 'on'}`) + `<span class="num" style="line-height:1.05"><small class="dim">Best</small><br><b>${LC.fmt(best.t)}</b></span>` : '') + '<span class="gr"></span>' + go('practice', 'Swim')
       };
     },
 
@@ -646,9 +648,9 @@
     return {
       title: `Race ${r.index} of ${r.total}`, sub: esc(meet.name || ''),
       body: `<div class="split" style="--cols:1fr 1.1fr"><div class="st" style="gap:7px"><div><span class="hot">${esc(r.round)}${r.playerLeg != null && e.relay ? `, you swim leg ${r.playerLeg + 1}` : ''}</span><h2 class="px xl" data-fit style="white-space:nowrap;overflow:hidden">${e.short}</h2></div><div class="fx" style="gap:20px">${[['Lane', r.lane ?? me.lane], !e.relay && ['Your best', r.records.pb ? LC.fmt(r.records.pb) : 'None'], r.goal ? [esc(r.goal.label), LC.fmt(r.goal.time), 1] : r.meetRecord && r.meetRecord.time ? ['Meet record', LC.fmt(r.meetRecord.time)] : ['World', LC.fmt(r.records.wr)]].filter(Boolean).map(([l, t, hot]) => `<span style="line-height:1.05"><small class="dim">${l}</small><br><b class="big num ${hot ? 'hot' : ''}">${t}</b></span>`).join('')}</div>
-        ${!e.relay && e.dist >= 400 ? '<span class="hot" style="line-height:1.1">Key parts: you swim the start, the middle and the last 100.</span>' : ''}${rv ? `<div class="fx top" style="margin-top:4px">${who ? face(who, who.team) : ''}<span class="gr" style="line-height:1.12"><b>${esc(rv.name)}</b> <b class="num ${rv.w >= rv.l ? 'good' : 'bad'}">${rv.w}-${rv.l}</b><br><span class="dim">${esc(rv.line || '')}</span></span></div>` : e.relay ? `<p class="dim">${LC.STROKES[e.legStrokes[r.playerLeg]]}, ${e.legDist} meters</p>` : `<p class="dim">${esc(r.subtitle || '')}</p>`}</div>
+        ${rv ? `<div class="fx top" style="margin-top:4px">${who ? face(who, who.team) : ''}<span class="gr" style="line-height:1.12"><b>${esc(rv.name)}</b> <b class="num ${rv.w >= rv.l ? 'good' : 'bad'}">${rv.w}-${rv.l}</b><br><span class="dim">${esc(rv.line || '')}</span></span></div>` : e.relay ? `<p class="dim">${LC.STROKES[e.legStrokes[r.playerLeg]]}, ${e.legDist} meters</p>` : `<p class="dim">${esc(r.subtitle || '')}</p>`}</div>
         <div>${laneRows(r.simOpts.lanes, me, !e.relay && !r.records.pb)}</div></div>`,
-      foot: btn('quick', 'Quick result') + (!e.relay && e.dist >= 400 ? btn('autoswim', 'Auto') + btn('run', 'Swim it all') + go('keyswim', 'Key parts') : btn('autoswim', 'Watch on auto') + go('run', 'Swim'))
+      foot: btn('quick', 'Quick result') + btn('autoswim', 'Watch on auto') + go('run', 'Swim')
     };
   }
   function swimResults(a) {
@@ -705,9 +707,9 @@
     race = LC.RaceView.tutorial($('race').firstChild, kind, { settings: settings(), onDone: r => { if (over) return; over = true; closeRace(); r === null ? then() : next(); } });
   }
   let afterLesson = null;
-  function runRace(auto, key) {
+  function runRace(auto) {
     const r = mode === 'swim' ? K.nextRace(S) : C.nextRace(S); if (!r) return;
-    openRace(r.simOpts, { mode, title: ev(r.event).name, subtitle: r.subtitle, records: { ...r.records, cut: r.goal ? r.goal.time : null }, difficulty: S.difficulty, auto: !!auto, key: !!key, noBoard: mode === 'swim' }, (res, again, info) => after(mode === 'swim' ? K.finishRace(S, res) : C.finishRace(S, res), r, info), () => root('race'));
+    openRace(r.simOpts, { mode, title: ev(r.event).name, subtitle: r.subtitle, records: { ...r.records, cut: r.goal ? r.goal.time : null }, difficulty: S.difficulty, auto: !!auto, noBoard: mode === 'swim' }, (res, again, info) => after(mode === 'swim' ? K.finishRace(S, res) : C.finishRace(S, res), r, info), () => root('race'));
   }
   function after(res, r, info) { // the race just swum
     Save.now(); const n = (res.notes || []).filter(x => x.kind !== 'pb');
@@ -777,6 +779,7 @@
     open(d) { if (route.name === 'title') trail = []; const same = route.name === d.id; open(d.id, d.v != null ? { id: d.v } : {}, !same); },
     slots() { cur = -1; S = null; mode = null; trail = [{ name: 'title', args: {} }]; open('slots', {}, false); snd('whistle'); },
     quit() { Save.now(); closeRace(); ACTIONS.slots(); }, delmode() { setArg('del', !route.args.del); },
+    continue(d) { ACTIONS.slots(); ACTIONS.slot(d); },
     slot(d) {
       const i = +d.v, o = DB.slots[i];
       if (route.args.del) { if (o) ask('Delete this game?', `${esc(o.name)}, season ${o.S.season}. This cannot be undone.`, 'Delete', () => { DB.slots[i] = null; Save.now(); if (!DB.slots.some(Boolean)) route.args.del = false; draw(true); toast('Game deleted.'); }); return; }
@@ -817,14 +820,14 @@
     // practice
     pr(d) { const p = prac(), [k, v] = d.v.split(':'); p[k] = k === 'd' ? +v : v; const D = p.st === 'free' ? [50, 100, 200, 400, 800, 1500] : p.st === 'im' ? [200, 400] : [50, 100, 200]; if (!D.includes(p.d)) p.d = D.includes(100) ? 100 : 200; Save.now(); draw(false); },
     practice(d) {
-      const key = !!(d && d.key), p = prac(), who = whoNow(p), id = p.sex + p.d + p.st, best = bests()[bestKey(p)], o = LC.makeField(id, p.lv, Math.floor(Math.random() * 1e9), who.S ? { ...who.S.me, team: who.S.team } : null); o.difficulty = p.df;
-      openRace(o, { mode: 'swim', title: ev(id).name, subtitle: LC.LEVELS[p.lv].name, records: { wr: ev(id).wr, pb: best && best.t, showWr: true }, difficulty: p.df, practice: true, key, ghost: best && DB.settings.ghost !== false ? best : null, onResult: res => { if (keepBest(p, res)) { snd('win'); toast('New practice best!'); } } }, (r, again) => again ? ACTIONS.practice({ key }) : draw(true), () => draw(true));
+      const p = prac(), who = whoNow(p), id = p.sex + p.d + p.st, best = bests()[bestKey(p)], o = LC.makeField(id, p.lv, Math.floor(Math.random() * 1e9), who.S ? { ...who.S.me, team: who.S.team } : null); o.difficulty = p.df;
+      openRace(o, { mode: 'swim', title: ev(id).name, subtitle: LC.LEVELS[p.lv].name, records: { wr: ev(id).wr, pb: best && best.t, showWr: true }, difficulty: p.df, practice: true, ghost: best && DB.settings.ghost !== false ? best : null, onResult: res => { if (keepBest(p, res)) { snd('win'); toast('New practice best!'); } } }, (r, again) => again ? ACTIONS.practice() : draw(true), () => draw(true));
     },
     // both homes
     week: weekOn, nextmail() { root('home'); open('inbox'); },
     answer(d) { const r = (mode === 'swim' ? K : C).answer(S, d.id, +d.v); if (r.ok === false) return toast(r.text || r.why || 'Not now.', true); snd('coin'); route.args = { id: d.id, reply: r.text }; Save.now(); draw(true); },
     htab(d) { setArg('t', d.v); }, offer(d) { setArg('pick', d.v === 'stay' ? null : +d.v); },
-    run() { runRace(false); }, keyswim() { runRace(false, true); }, practicekey() { ACTIONS.practice({ key: 1 }); }, autoswim() { runRace(true); }, quick() { const r = (mode === 'swim' ? K : C).nextRace(S); after(mode === 'swim' ? K.quickRace(S) : C.quickRace(S), r); }, meetdone: meetDone, nextrace() { root('race'); },
+    run() { runRace(false); }, autoswim() { runRace(true); }, quick() { const r = (mode === 'swim' ? K : C).nextRace(S); after(mode === 'swim' ? K.quickRace(S) : C.quickRace(S), r); }, meetdone: meetDone, nextrace() { root('race'); },
     aftermeet() { if (S.phase === 'offseason') { mode === 'swim' ? S.lastSeason = K.endSeason(S) : C.endSeason(S); Save.now(); root('season'); } else toHome(); },
     tooffers() { if (S.phase === 'offseason') { mode === 'swim' ? K.endSeason(S) : C.endSeason(S); Save.now(); }
       if (mode === 'coach' && route.name === 'season' && S.lastSeason && [...S.lastSeason.graduated, ...S.lastSeason.retired].some(p => p.look)) return open('farewell', {}, false);
