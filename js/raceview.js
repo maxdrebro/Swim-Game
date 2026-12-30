@@ -117,7 +117,7 @@
 
     // Moving record lines: the best time that matters to this swimmer first, then the big record
     const pace = []; const addPace = (name, time, col) => { if (time && !pace.some(p => Math.abs(p.time - time) < 0.01)) pace.push({ name, time, col, ...LC.Sim.paceLine(event, time) }); };
-    if (player && !event.relay) addPace('PB', rec.pb, '#ffd23f'); if (event.relay) addPace('TR', rec.tr, '#ffd23f'); if (rec.mr) addPace('MR', rec.mr, '#ff5a52'); else if (!pace.length || !swim) addPace('WR', rec.wr || event.wr, '#ff5a52');
+    if (player && !event.relay) { if (rec.cut) addPace('CUT', rec.cut, '#6fe39a'); addPace('PB', rec.pb, '#ffd23f'); } if (event.relay) addPace('TR', rec.tr, '#ffd23f'); if (rec.mr) addPace('MR', rec.mr, '#ff5a52'); else if (!pace.length || !swim || rec.showWr) addPace('WR', rec.wr || event.wr, '#ff5a52');
 
     // ---------------------------------------------------------------- DOM
     const root = el('rv-root' + (player ? '' : ' rv-spec') + (swim ? '' : ' rv-coach')); root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Race');
@@ -144,6 +144,16 @@
       return { s, i, looks: legs ? legs.map(mk) : [mk(s.ref)], ph: R(), last: 0, cyc: i, x: 0, y: 0, em: 0, wk: 0, leg: 0, prev: null, st: '', age: 0, side: 0 };
     });
     const player_ = player && vis[S.indexOf(player)];
+    // Your best swim comes back as a ghost; every swim by hand is written down so it can become one
+    const GN = 240, every = Math.max(0.1, Math.round((event.wr * 1.6) / GN * 100) / 100), track = []; let byHand = !!swim && !event.relay;
+    const gLook = opt.ghost && player ? A.look({ c1: '#f2fbff', c2: '#c4ecfb', skin: 0, hair: 0, sex: player.ref.sex }) : null;
+    function trackSwim() { if (!byHand || sim.phase !== 'racing' || !player || player.finish != null) return; if (sim.auto) { byHand = false; return; } while (track.length * every <= sim.clock) track.push(Math.round(player.dist * 10)); }
+    const ghostAt = t => { const G = opt.ghost; if (t >= G.t) return totalM; const x = t / G.every, i = Math.floor(x), a = G.trace[i] ?? totalM * 10, b = G.trace[i + 1] ?? totalM * 10; return Math.min(totalM, (a + (b - a) * (x - i)) / 10); };
+    function drawGhost() {
+      if (!gLook || sim.phase === 'blocks' || sim.phase === 'marks') return; const m = ghostAt(sim.clock); if (m <= 0.5) return;
+      const len = Math.min(totalM / 50 - 1, Math.floor(m / 50 - 1e-6)), d = m - len * 50, L = len % 2 === 1, st = event.stroke === 'im' ? ['fly', 'back', 'breast', 'free'][Math.min(3, Math.floor(m / (totalM / 4) - 1e-6))] : event.stroke, done = m >= totalM, x = L ? PW - lenPx(d) : lenPx(d), f = now * (st === 'free' || st === 'back' ? 0.85 : 0.75) % 1;
+      ctx.globalAlpha = 0.45; blit(d < 9 && !done && st !== 'breast' ? A.sprite(gLook, 'dolphin', Math.floor(f * 32) & 15, 16, L, st === 'back' ? { up: true } : undefined) : A.sprite(gLook, st, done ? 0 : Math.floor(f * 32) & 31, 32, L), x, player_.y - 1); ctx.globalAlpha = 1;
+    }
     const nameOf = s => { const l = event.relay ? null : s.ref.name, n = String(l || s.ref.team || s.ref.name || 'Lane ' + s.lane).trim().split(/\s+/); return event.relay ? String(s.ref.team || s.ref.name || '').trim() : n[n.length - 1]; };
     const focusOf = () => player && !player.dq ? player : S.filter(s => s.ref.mine && !s.dq).sort((a, b) => placeOf(a) - placeOf(b))[0] || S.reduce((a, b) => placeOf(b) < placeOf(a) ? b : a);
 
@@ -357,16 +367,17 @@
         }
       }
       for (const p of P) { if (p.k !== 2) continue; const x = snap(p.x) - camI; if (x < -3 || x > W) continue; c.fillStyle = p.w > 1 || p.t < 0.25 ? '#ffffff' : '#c4ecfb'; c.fillRect(x, snap(p.y - p.z), p.w, p.w); }
-      drawPace(); drawFlags(80); drawFlags(PW - 80);
+      drawPace(); drawGhost(); drawFlags(80); drawFlags(PW - 80);
       if (bot >= 22) for (const m of mates) { const p = pose(m.ph, 0.42); drawPerson(m.o, p, m.x, H - 1 + (bot > 27 ? -1 : 4) - (p > 1 && !rm ? snap(Math.abs(Math.sin(now * 8 + m.ph)) * 2) : 0), m.x > camI + W / 2); }
       drawTags();
     }
     function drawPace() { // record lines sweep up and down the pool, as on a broadcast
       if (sim.phase !== 'racing') return; const c = ctx, y0 = top, y1 = top + LH * 8;
+      let used = [];
       for (const p of pace) {
         const d = p.dist(sim.clock); if (d >= totalM) continue; const n = Math.floor(d / 50), out = n % 2 === 0, e = lenPx(d - n * 50) + 9, x = snap(out ? e : PW - e) - camI; if (x < -12 || x > W + 12) continue;
         c.fillStyle = p.col; for (let y = y0; y < y1; y++) if ((y + (now * 14 | 0)) % 6 < 4) c.fillRect(x, y, 1, 1);
-        const w = A.textW(p.name) + 4; c.fillStyle = '#0a1226'; c.fillRect(x - (w >> 1) - 1, y0 - 10, w + 2, 9); c.fillStyle = p.col; c.fillRect(x - (w >> 1), y0 - 9, w, 7); A.text(c, p.name, x - (w >> 1) + 2, y0 - 8, p.col === '#ffd23f' ? '#14213d' : '#ffffff');
+        const w = A.textW(p.name) + 4; let lx = x - (w >> 1); for (const [u, uw] of used) if (lx < u + uw + 2 && lx + w + 2 > u) lx = lx + w / 2 < u + uw / 2 ? u - w - 2 : u + uw + 2; used.push([lx, w]); c.fillStyle = '#0a1226'; c.fillRect(lx - 1, y1 + 1, w + 2, 9); c.fillStyle = p.col; c.fillRect(lx, y1 + 2, w, 7); A.text(c, p.name, lx + 2, y1 + 3, A.lum(p.col) > 0.55 ? '#14213d' : '#ffffff');
       }
     }
     function drawFlags(x) {
@@ -449,7 +460,7 @@
       for (let i = 0; i < 3; i++) { const a = ord[i], b = ord[i + 1]; if (b && !b.dq && a.finish == null && b.dist > totalM * 0.6 && a.dist - b.dist < 0.35) { battle = `Battle for ${ORD[i + 1]}: ${nameOf(a)} v ${nameOf(b)}`; battleT = now + (battle === was ? 0.5 : 2.5); return; } }
     }
     let homeT = 0; let hot = false;
-    const TXT = { relay: ['Wait for the touch', 'WAIT', 'watch the wall'], wait: ['Wait for the beep', 'Wait', ''], go: ['Dive! Press and hold', 'DIVE', 'and hold'], flipping: ['Keep holding', 'HOLD', 'to kick'], flip: ['Press to flip, then hold', 'FLIP', 'then hold'], wall: ['Press to turn, then hold', 'TURN', 'then hold'], kick: ['Let go to kick', 'LET GO', 'to kick'], touch: ['Reach for the wall', 'TOUCH', ''], reaching: ['Reaching', 'TOUCH', ''] };
+    const TXT = { relay: ['Wait for the touch', 'WAIT', 'watch the wall'], wait: ['Wait for the beep', 'Wait', ''], off: ['Keep holding', 'HOLD', 'keep holding'], go: ['Dive! Press and hold', 'DIVE', 'and hold'], flipping: ['Keep holding', 'HOLD', 'to kick'], flip: ['Press to flip, then hold', 'FLIP', 'then hold'], wall: ['Press to turn, then hold', 'TURN', 'then hold'], kick: ['Let go to kick', 'LET GO', 'to kick'], touch: ['Reach for the wall', 'TOUCH', ''], reaching: ['Reaching', 'TOUCH', ''] };
     let wallTick = 9;
     function wallHud(c) { // the wall counts down before the buttons change
       const w = c && c.wall != null ? c.wall : null, turn = !!c && (c.kind === 'flip' || c.kind === 'wall' || c.kind === 'touch');
@@ -463,7 +474,7 @@
         const tx = TXT[c.kind] || TXT.wait;
         if (c.kind === 'stroke') { hot = c.t >= c.lo && c.t <= c.hi; nl = !c.side || c.side === 'L'; nr = !c.side || c.side === 'R'; if (c.both) { l = r = ['BOTH', c.stroke === 'breast' ? 'to pull' : 'together']; } const nm = { free: 'Free', back: 'Back', breast: 'Breast', fly: 'Fly' }[c.stroke]; lab = c.first ? `${nm}: ${c.both ? 'press both' : 'left and right'}` : (event.stroke === 'im' ? nm + ': ' : '') + (c.both ? c.stroke === 'breast' ? 'glide, then pull' : 'both arms' : c.side === 'L' ? 'left' : 'right'); lab = lab[0].toUpperCase() + lab.slice(1); }
         else if (c.kind === 'under') { hot = c.held && c.t >= c.lo && c.t <= c.hi; nl = nr = true; const w = !c.held ? ['UP', ''] : hot ? ['LET GO', 'to swim'] : c.t > c.hi ? ['LET GO', 'too long'] : ['HOLD', 'to kick']; l = r = w; lab = !c.held ? 'Coming up' : hot ? 'Let go now' : 'Hold to kick underwater'; }
-        else { nl = nr = c.kind !== 'wait' && c.kind !== 'relay'; hot = c.kind === 'go' || c.kind === 'flipping' || (c.lo != null && c.t >= c.lo && c.t <= c.hi); l = r = [tx[1], tx[2]]; lab = tx[0]; if (c.soon) { nl = nr = false; l = r = ['WAIT', 'stop tapping']; lab = c.kind === 'touch' ? 'Get ready to touch' : c.kind === 'flip' ? 'Get ready to flip' : 'Get ready to turn'; } }
+        else { nl = nr = c.kind !== 'wait' && c.kind !== 'relay'; hot = c.kind === 'go' || c.kind === 'off' || c.kind === 'flipping' || (c.lo != null && c.t >= c.lo && c.t <= c.hi); l = r = [tx[1], tx[2]]; lab = tx[0]; if (c.soon) { nl = nr = false; l = r = ['WAIT', 'stop tapping']; lab = c.kind === 'touch' ? 'Get ready to touch' : c.kind === 'flip' ? 'Get ready to flip' : 'Get ready to turn'; } }
         if (c.wall != null && (c.kind === 'stroke' || c.kind === 'kick')) lab = `${c.end ? 'Finish' : 'Wall'} in ${Math.ceil(c.wall)} m`;
         const z = c.lo != null; setCls(barEl, 'sw-tempo', c.kind === 'stroke');
         const key = z ? [c.lo, c.hi, c.plo ?? 0, c.phi ?? 0].map(v => v.toFixed(2)).join() : ''; if (barEl._k !== key) { barEl._k = key; const put = (e, a, b) => { e.style.left = a * 100 + '%'; e.style.width = (b - a) * 100 + '%'; }; put(zoneEl, c.lo || 0, c.hi || 0); put(bestEl, c.plo || 0, c.phi || 0); }
@@ -535,7 +546,7 @@
     let ro = null; if (g.ResizeObserver) { ro = new ResizeObserver(resize); ro.observe(root); ro.observe(stage); } on(g, 'resize', resize);
 
     // ---------------------------------------------------------------- results
-    function skip() { if (board) return; if (sim.falseStart) { restart(); return; } if (swim) sim.auto = true; let i = 0; while (sim.phase !== 'done' && i++ < 60000) sim.step(0.25); sim.drain(); showBoard(); }
+    function skip() { if (board) return; if (sim.falseStart) { restart(); return; } byHand = false; if (swim) sim.auto = true; let i = 0; while (sim.phase !== 'done' && i++ < 60000) sim.step(0.25); sim.drain(); showBoard(); }
     // Where the race was won or lost, from what every lane really did
     function coachBreakdown(res) {
       const r = res.find(x => x.coach); if (!r || !player || r.time == null) return '';
@@ -556,7 +567,7 @@
       const tip = won && !early ? (r.time < (rec.pb || 0) ? 'A win and a best time. Write that plan down.' : 'A win. Whatever you did, do it again.') : early ? 'Next time: save more for the end, or train Distance.' : !event.relay && c.dryAt == null && c.left > 0.2 ? 'Next time: push harder. There was more in there.' : Math.max(sRank, tRank) >= 6 ? 'To train: Technique, for faster starts and turns.' : worst[1] <= 0 ? 'To train: nothing obvious. That was a clean race.' : wi === 0 && !event.relay ? 'To train: Sprint, for more early speed.' : wi >= bars.length / 2 && totalM > 100 ? 'To train: Distance, to hold on at the end.' : `Lost most on ${worst[0]}.`;
       return `<div class="rv-bd"><h3>Race breakdown<small>${won ? 'v 2nd' : 'v winner'}</small></h3><div class="rv-next">${esc(tip)}</div><div style="padding:5px 0">${bars.map(([n, v]) => { const w = Math.min(50, Math.abs(v) / big * 50); return `<div class="rv-bar2"><span>${esc(n)}</span><div><i style="${v <= 0 ? 'right:50%' : 'left:50%'};width:${w.toFixed(1)}%;background:${v <= 0 ? '#3fae5a' : '#e8433f'}"></i></div><b class="${cls(v)}">${sg(v)}</b></div>`; }).join('')}</div>${facts.map(([a, b, k]) => `<div class="rv-fact"><span>${a}</span><b class="${k}">${b}</b></div>`).join('')}</div>`;
     }
-    function breakdown(res) {
+    function breakdown(res, raw) {
       if (!swim) return coachBreakdown(res); const r = res.find(x => x.swim); if (!r || r.time == null || !r.swim.taps) return ''; const w = { ...r.swim, flips: r.swim.flips.filter(q => q !== 'auto') }, rows = [], W1 = { perfect: 'Perfect', good: 'Good', early: 'Too far out', late: 'Jammed', missed: 'Missed', none: 'No reach' }, cl = q => q === 'perfect' || q === 'good' ? 'rv-good' : 'rv-poor';
       rows.push(['Reaction', r.reaction == null ? '-' : r.reaction.toFixed(2), r.reaction <= 0.68 ? 'rv-good' : r.reaction > 0.78 ? 'rv-poor' : '']);
       if (sim.im) { const N = { fly: 'Fly', back: 'Back', breast: 'Breast', free: 'Free' }; for (const p of w.per) { const c = p.taps ? p.good / p.taps : 0; rows.push([`${N[p.stroke]} strokes`, `${Math.round(c * 100)}% in the zone`, c > 0.9 ? 'rv-good' : c < 0.75 ? 'rv-poor' : '']); } const ub = w.per.filter(p => p.up).length, fb = w.flips.filter(q => q === 'perfect' || q === 'good').length; rows.push(['Breakouts', `${ub} of 4 in the gold`, ub >= 3 ? 'rv-good' : ub < 2 ? 'rv-poor' : ''], ['Turns', `${fb} of ${w.flips.length} good`, fb === w.flips.length ? 'rv-good' : fb < 2 ? 'rv-poor' : '']); }
@@ -569,10 +580,13 @@
       const badTurn = w.flips.find(q => q !== 'perfect' && q !== 'good');
       const weak = sim.im && w.per.filter(p => p.taps).sort((a, b) => a.good / a.taps - b.good / b.taps)[0];
       const tip = weak && weak.good / weak.taps < 0.75 ? { fly: 'Fly cost you. Both thumbs land together, about once a second.', back: 'Back cost you. It is slower than free, so wait for the gold.', breast: 'Breast cost you. Pull, let go to kick, then be patient in the glide.', free: 'Free cost you. Keep the taps even when you are tired.' }[weak.stroke] : w.dry != null && w.dry < totalM * 0.9 ? 'You went out too fast. Tap later in the zone for the first half.' : w.clean < 0.75 ? `Work on timing. ${w.early > w.late ? 'You are tapping too soon.' : 'You are tapping too late.'}` : badTurn ? 'The turn cost you. Watch the marker, then press and keep holding.' : w.ups.some(u => u < 7.5) ? 'Hold longer off the walls. Kicking under is faster than swimming.' : w.ups.some(u => u > 12.8) ? 'Let go sooner off the walls. You are running out of breath.' : w.left > 0.2 ? 'You had more to give. Speed up your taps in the last 25.' : w.bestRhythm < 0.75 ? 'Keep your taps even. Rhythm makes every stroke faster.' : w.touch !== 'perfect' && w.touch !== 'good' ? 'Time that last reach. It wins close races.' : r.time < (rec.pb || 1e9) ? opt.practice && !/National/.test(opt.subtitle || '') ? 'That was a great swim. Try a tougher field.' : 'That was a great swim.' : 'Clean race. Now shave the edges.';
+      if (raw) return { tip, rows };
       return `<div class="rv-bd"><h3>Your race<small>${LC.fmt(r.time)}</small></h3><div class="rv-next">${esc(tip)}</div>${rows.map(([a, b, k]) => `<div class="rv-fact"><span>${a}</span><b class="${k}">${b}</b></div>`).join('')}</div>`;
     }
     function showBoard() {
       if (board || !alive) return; const res = sim.results(), best = res.find(r => r.time != null); crowdSnd(0.12);
+      const mineR = swim && res.find(r => r.swim); if (mineR && byHand && mineR.time != null) mineR.track = { t: mineR.time, every, trace: track.slice() };
+      if (opt.noBoard) { board = el('rv-gone'); opt.onDone(res, true, { ...(breakdown(res, true) || {}), splits: mineR ? mineR.splits : [] }); return; }
       const splitHtml = (r, ref) => {
         if (event.relay && r.legs && ref.legs) return r.legs.map((l, i) => `<span><b>${esc(ref.legs[i].name.split(/\s+/).pop())}</b> ${LC.fmt(l.time)}</span>`).join('');
         let sp = r.splits || []; if (sp.length < 2) return r.reaction != null ? `<span><b>Reaction</b> ${r.reaction.toFixed(2)}</span>` : ''; const st = sp.length > 8 ? 2 : 1, out = [];
@@ -593,7 +607,7 @@
       if (tutor) tutorial();
       if (readyT > 0) { readyT -= dt; if (sim.steady) sim.steady(0.9); }
       if (!paused && readyT <= 0) { let adv = dt * (watching() ? speed : 1) * tutSlow; if (player && !tutor && (player.finish != null || player.dq) && sim.phase === 'racing') { homeT += dt; if (homeT > 2.5) adv = Math.max(adv, dt * 8); } while (adv > 1e-9) { const x = Math.min(0.25, adv); sim.step(x); adv -= x; } }
-      keyMoments();
+      keyMoments(); trackSwim();
       if (falseAt && now - falseAt > 1.7) { restart(); return; }
       const f = focusOf(); if (speed > 1 && !watching()) setSpeed(1);
       if (set.autoSlow !== false && watching() && !slowed && totalM > 100 && f.dist >= totalM - 50) { slowed = true; if (speed > 1) { setSpeed(1); say('Last 50', 1.5); } }

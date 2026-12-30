@@ -129,7 +129,7 @@
       get cue() {
         if (falseStart || out() || auto) return null;
         if (!mine()) { const left = base - me.dist; return me.leg === myLeg - 1 && left < 15 ? { kind: 'relay', t: clamp(1 - left / 15, 0, 1) } : null; }
-        if (me.state === 'block' || me.state === 'set') return { kind: beep && diveAt == null ? 'go' : 'wait' };
+        if (me.state === 'block' || me.state === 'set') return { kind: !beep ? 'wait' : diveAt == null ? 'go' : 'off', held: held.size > 0 };
         if (me.state === 'dive' || me.state === 'under') return { kind: 'under', t: clamp(d / 15, 0, 1), lo: upZone()[0] / 15, hi: upZone()[1] / 15, held: held.size > 0 };
         if (me.state === 'turn') return { kind: 'flipping', held: held.size > 0 };
         if (lungeAt != null) return { kind: 'reaching' };

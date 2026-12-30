@@ -179,6 +179,8 @@ textarea.field { height: 96px; padding: 8px 12px; font: 15px/1.3 ui-monospace, m
 }
 @container (max-width: 700px) { .wide { display: none; } .split { gap: 20px; } .seg button { font-size: 16px; padding: 0 3px; } #foot .btn.go { min-width: 180px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+.shelf { gap: 14px 0; } .shelf > div { justify-items: center; line-height: 1.1; padding: 0 6px 8px; box-shadow: inset 0 -4px 0 #7a5230, inset 0 -6px 0 #a87545; min-height: 84px; align-content: end; } .shelf.none .ico { filter: brightness(0) invert(.32) sepia(.3) saturate(3) hue-rotate(185deg); } .shelf.none small { color: #7d93c4; }
+.crew.deck { height: 88px; }
 .st { grid-template-columns: minmax(0, 1fr); } .slot > span { flex-shrink: 0; } .how .st { line-height: 1.12; } .how .ico { width: 36px; height: 36px; }
 @container (max-height: 357px) { .crew.res { display: none; } .slot canvas { max-width: 78px; } .how .ico { display: none; } }
 </style>

@@ -7,6 +7,7 @@ FLOW  phase 'week' : answer inbox, sign, rest, train(S,focus,effort) once, then 
       phase 'offseason' : (set by finishMeet of the championship) endSeason(S) -> phase 'offers'
       phase 'offers' : offers(S), takeOffer(S, i or null) -> phase 'week' of the next season
       Weeks 1-6 have a meet, week 7 has none, week 8 is the championship.
+      phase 'over' : after retire(S). Show S.career; nothing else to do.
 
 newCareer({coach, seed?, teamIndex, difficulty}) -> S
 starterTeams [{name,short,c1,c2,blurb}]
@@ -36,17 +37,24 @@ quickRace(S)              -> finishRace(S, LC.Sim.quick(...)) in one call ("Quic
 finishMeet(S)             -> {place, table:[{name,short,pts,mine}], credits, xp, rep, pbs, wins, mvp:{id,name,text}|null, text, levelUps:[text],
                              trophy|null, meet, coachLevelUp}   Any races left are quick-simmed first ("Sim the rest").
 train(S, focus, effort)   -> {ok, gains:[{id,name,stat,delta}], fatigue (new team average), news:[text]}  ok:false if already trained
-advanceWeek(S)            -> {messages:[text], ok}  ok:false when a meet is still waiting. Trains with S.weekPlan if you did not train.
+advanceWeek(S)            -> {messages:[text], ok, funding (credits this week, may be negative)}  ok:false when a meet is still waiting. Trains with S.weekPlan if you did not train.
    inbox item = {id, from, title, text, choices:[{label,hint,cost?}], done, reply?, ids:[swimmer ids mentioned]}
 answer(S, id, choice)     -> {ok, text}
-refreshProspects(S)       -> {ok, why, cost}  new list comes free every week; asking again costs CC
+refreshProspects(S)       -> {ok, why, cost}  new list comes free every week; asking again costs credits
    prospect = swimmer + {cost, blurb}
 sign(S, prospectId)       -> {ok, why}        release(S, id) -> {ok, why}
 rest(S, id, cost?)        -> {ok, why, cost}  massage and a day off, once a week per swimmer (sw.rested). restCost(S) = usual price
-upgradeCost(S, key)       -> CC or null at level 5    upgrade(S, key) -> {ok, why}
+upgradeCost(S, key)       -> credits or null at level 5    upgrade(S, key) -> {ok, why}
 rosterCap(S)              -> 12..16
 endSeason(S)              -> {summary:{season,team,tier,record,champPlace,champName,pbs,credits,goalMet,text}, graduated:[{id,name,text}],
-                             retired:[same], improved:[{id,name,from,to,delta}], awards:[{title,name,text}]}   (kept in S.lastSeason)
+                             retired:[same], (graduated and retired rows also have look:{skin,hair,sex}, seasons, line) improved:[{id,name,from,to,delta}], awards:[{title,name,text}]}   (kept in S.lastSeason)
+canRetire(S)              -> bool: from season 5, in phase 'offseason' or 'offers'
+retire(S)                 -> {ok, career}  phase 'over', S.career = {title, text, seasons, wins, losses (teams beaten, teams lost to), titles, games (Games coached),
+                             gamesMedals, records (world records), best:[{name, line}] up to 6}
+leaving(S)                -> [{id, why:'Senior year'|'Last season'}]  known from week 1. Everyone on it (and nobody else) leaves in endSeason. Empty in 'offers' and 'over'
+projects(S)               -> [{id, name, text, cost, owned, level?, max?, ok, why}]  owned: nothing left to buy (this season, or ever when there is a level)
+buyProject(S, id)         -> {ok, why, text}
+longGoals(S)              -> [{id, text, progress 0-1, done, reward (credits, a number)}]  checked and paid in finishMeet, which lists new ones in .goals and .levelUps
 offers(S)                 -> [{team, tier, blurb, credits}]     may be empty; staying is always possible
 takeOffer(S, i|null)      -> {ok, text}
 migrate(S)                -> S with missing fields filled in
@@ -55,7 +63,10 @@ HELPERS  tierRating(t), tierName(t), knownFor(sw) -> [eventId,eventId], rating(s
          reputationNeeded(tier), FOCUS / FACILITIES {key:{name,blurb}}, STATS {key:label}
 EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lost to), S.lastSeason, S.lastMeet (finishMeet result),
          S.bestEver {[eventId]:{time,name,team,season}}, S.worldRecords (only those broken in this career, same shape), S.rivalries {[id]:{name,team,w,l}}
-         swimmer extras: salary is the weekly support cost in CC, star is relative to the tier (3 = typical), work 0-100 = hard training banked for a taper,
+         S.proj {s:{id: times bought this season}, l:{id: level at this team}}, S.tally (career counts), S.goalsDone {id: season},
+         S.alumni (old swimmers who may turn up as recruits), S.hall (the best who left), S.heat 0-7 (how hard rivals push back after your titles)
+         swimmer extras: since = first season with you, cw = race wins before this season, j0 = rating when they came, club0 = from your first club, fin = retires this season (tier 5)
+         salary is the weekly support cost in credits, star is relative to the tier (3 = typical), work 0-100 = hard training banked for a taper,
          yr 0-3 in college with year 'FR'.. 'SR'. Ratings carry decimals: round them for display.
 ------------------------------------------------------------------------------------------------------------ */
 (function (g) {
@@ -196,7 +207,9 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
   const SPREAD = [0, 1, 1, 0.95, 0.75, 0.5];     // how different swimmers are from each other
   const REP_NEED = [0, 0, 25, 48, 71, 90];
   const CHAMP_REP = [0, 13, 10, 8, 6, 4, 2, 0, -2];
-  const RIVAL_EXTRA = [0, 0, 0.3, 0.5, 1, 2.5]; // deeper benches at the top
+  const RIVAL_EXTRA = [0, 0, 0.2, -0.2, 0.3, 1.1]; // deeper benches at the top
+  // S.heat goes up with a title and down without one; rivals get stronger with it, and rest better for the championship
+  const HEAT = { win: { easy: 0.8, normal: 1.15, hard: 1.4 }, lose: -0.7, max: 7, up: 0.45, mult: 0.0011 };
   const DIFF = { easy: -1.8, normal: 0, hard: 1.3 };
   C.tierRating = t => TIER_R[clamp(t, 1, 5)];
   C.tierName = t => ['', 'Small club', 'Regional club', 'College', 'Powerhouse college', 'National team'][t];
@@ -213,8 +226,8 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     const L = level + (q || 0);
     const s = { id, first: r.pick(FIRST[sex]), last: r.pick(LAST), sex, age, skin: r.int(0, 5), hair: r.int(0, 5) };
     const second = r.pick(ST.filter(x => x !== main));
-    for (const st of ST) s[st] = L + (st === main ? 4 + n(2) : st === second ? 0 + n(3) : -9 * k - Math.abs(n(4)));
-    if (type === 'im') for (const st of ST) s[st] = L + (st === main ? 3 : 0.5) + n(2);
+    for (const st of ST) s[st] = L + (st === main ? 5.5 + n(1.3) : st === second ? -2.5 * k + n(2) : -10 * k - Math.abs(n(4)));
+    if (type === 'im') for (const st of ST) s[st] = L + (st === main ? 3 : 0) + n(1.5);
     const [sp, en] = { sprint: [6, -11], mid: [2, -1], distance: [-10, 6], im: [-1, 2] }[type];
     s.speed = L + sp * k + n(2.5); s.endur = L + en * k + n(2.5); s.tech = L + n(6);
     for (const x of [...ST, 'speed', 'endur', 'tech']) s[x] = r2(clamp(soft(s[x]), 8, x === 'speed' || x === 'endur' ? 95 : 96.5));
@@ -230,7 +243,9 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
   C.knownFor = sw => topEvents(sw, 2).map(x => x[1]);
   C.potLabel = sw => { const d = sw.pot - rate(sw); return d > 14 ? 'Huge upside' : d > 8 ? 'Lots to come' : d > 3 ? 'Some to come' : 'Near their peak'; };
   // How far a rating can still grow. Speed and endurance pull against each other: nobody is a pure sprinter and a pure miler.
-  const room = (s, k) => s.pot - s[k] - (k === 'speed' ? Math.max(0, s.endur - s.pot + 11) : k === 'endur' ? Math.max(0, s.speed - s.pot + 11) : 0);
+  // Every swimmer has a best stroke: the others stop growing a little (the second) or a lot (the last two) below their potential.
+  const strokeGap = (s, k) => { if (!ST.includes(k)) return 0; let n = 0; for (const o of ST) if (o !== k && (s[o] > s[k] || (s[o] === s[k] && o < k))) n++; return [0, 3, 8, 10][n] * clamp((105 - s.pot) / 35, 0.25, 1); };
+  const room = (s, k) => s.pot - strokeGap(s, k) - s[k] - (k === 'speed' ? Math.max(0, s.endur - s.pot + 11) : k === 'endur' ? Math.max(0, s.speed - s.pot + 11) : 0);
   function setStar(sw, tier) {
     sw.star = clamp(Math.round((3 + (rate(sw) - (TIER_R[tier] + 2.5)) / (4.5 * SPREAD[tier])) * 2) / 2, 0.5, 5);
     sw.salary = Math.round((2 + sw.star * 1.3) * (0.8 + tier * 0.25));
@@ -246,7 +261,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     for (let i = 0; i < 5 && S.roster.concat(S.prospects).some(o => o.last === s.last || o.first === s.first); i++) { s.first = r.pick(FIRST[sex]); s.last = r.pick(LAST); }
     const older = tier <= 2 ? s.age - 15 : tier <= 4 ? s.yr : 4;
     s.pot = Math.round(clamp(Math.max(s.free, s.back, s.breast, s.fly) + 4 + (4 - older) * 1.5 + Math.abs(r.norm()) * 6 * (tier === 5 ? 0.4 : 1), 20, 99));
-    if (tier === 5) s.pot = Math.min(96, Math.round(Math.max(s.free, s.back, s.breast, s.fly) + 0.5 + Math.abs(r.norm())));
+    if (tier === 5) s.pot = Math.min(95, Math.round(Math.max(s.free, s.back, s.breast, s.fly) + 0.5 + Math.abs(r.norm())));
     Object.assign(s, { fatigue: r.int(10, 22), morale: r.int(58, 74), taper: 0, work: 25, injured: 0, xp: r.int(0, 40), best: {} });
     if (r() < 0.75) s.quirk = r.pick(QUIRKS)[0];
     // Best times: ability plus up to about 1.6%, so they are beaten now and then in season and often at the taper meet
@@ -260,9 +275,46 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     const starSex = r() < 0.5 ? 'M' : 'F';
     for (const sex of ['F', 'M']) {
       const kinds = shuffle(r, KINDS.slice(0, 5)).concat(KINDS.slice(5));
-      const q = shuffle(r, [sex === starSex ? 7 : 4.5, 2, 0.5, -1, -2.5, -4]);
+      const q = shuffle(r, [sex === starSex ? 4.5 : 3.5, 2.5, 1.8, 1, 0, -1.5]);
       for (let i = 0; i < n / 2; i++) S.roster.push(ownSwimmer(S, r, { level, sex, kind: kinds[i], q: q[i % 6] * SPREAD[S.team.tier] }));
     }
+    for (const s of S.roster.slice().sort((a, b) => rate(b) - rate(a)).slice(0, 2)) if (S.team.tier <= 4 && isLast(S, s)) { s.age--; if (s.yr != null) { s.yr--; s.year = YEARS[s.yr]; } } // you get to keep the stars for a while
+  }
+  // Who swims their last season. Clubs keep swimmers to 18, colleges until senior year, the national team until their bodies say so (decided in week 1).
+  const isLast = (S, s) => S.team.tier <= 2 ? s.age >= 18 : S.team.tier <= 4 ? s.yr >= 3 : !!s.fin;
+  function markLast(S) {
+    let n = 0;
+    for (const s of S.roster.slice().sort((a, b) => b.age - a.age)) {
+      delete s.fin; if (S.team.tier !== 5) continue;
+      const p = s.age >= 34 ? 1 : s.age >= 31 ? 0.5 : s.age >= 28 ? 0.2 : 0;
+      if (n < 4 && hash(s.id, s.first, S.season, 'last') % 1000 < p * 1000) { s.fin = true; n++; }
+    }
+  }
+  C.leaving = S => ['week', 'meet', 'offseason'].includes(S.phase) ? S.roster.filter(s => isLast(S, s)).map(s => ({ id: s.id, why: S.team.tier === 3 || S.team.tier === 4 ? 'Senior year' : 'Last season' })) : [];
+  const joined = (S, s) => { s.since = S.season; s.cw = 0; s.j0 = r2(rate(s)); };
+  // A team record is never slower than the best time of anyone on the team
+  function syncRecords(S, season) {
+    for (const s of S.roster) for (const id in s.best) if (LC.EVENTS[id] && (!S.teamRecords[id] || s.best[id] < S.teamRecords[id].time)) S.teamRecords[id] = { time: s.best[id], name: fullName(s), season };
+  }
+
+  // ---------- people who have left ----------
+  const nice = ids => ids.length === 1 ? `the ${LC.EVENTS[ids[0]].short}` : `${ids.length} events`;
+  function farewell(S, s, now) { // now: include this season's wins
+    const n = fullName(s), wins = (s.cw || 0) + (now ? s.wins || 0 : 0), seasons = Math.max(1, S.season - (s.since || S.season) + 1), ids = Object.keys(LC.EVENTS).filter(id => LC.EVENTS[id].sex === s.sex && !LC.EVENTS[id].relay);
+    const wr = ids.filter(id => S.worldRecords[id] && S.worldRecords[id].name === n && S.worldRecords[id].time >= (s.best[id] || 0)), tr = ids.filter(id => S.teamRecords[id] && S.teamRecords[id].name === n), top = C.knownFor(s)[0];
+    const rec = wr.length ? `world ${wr.length > 1 ? 'records' : 'record'} in ${nice(wr)}` : tr.length ? `team ${tr.length > 1 ? 'records' : 'record'} in ${nice(tr)}` : s.best[top] ? `${LC.fmt(s.best[top])} in the ${LC.EVENTS[top].short}` : 'always on time';
+    return { id: s.id, name: n, look: { skin: s.skin, hair: s.hair, sex: s.sex }, seasons, line: wins ? `${wins} ${wins > 1 ? 'wins' : 'win'}, ${rec}` : rec[0].toUpperCase() + rec.slice(1), score: wins + wr.length * 40 + tr.length * 6 + seasons * 2 };
+  }
+  const hallOf = (S, rows) => S.hall.concat(rows.map(({ id, name, line, score }) => ({ id, name, line, score }))).sort((a, b) => b.score - a.score).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i).slice(0, 6);
+  function remember(S, list) { // the most promising of those who leave may turn up again further up
+    const kind = s => { const k = ST.slice().sort((a, b) => s[b] - s[a])[0], d = s.speed - s.endur; return [k, d > 8 ? 'sprint' : d < -8 ? 'distance' : 'mid']; };
+    const add = list.filter(s => s.age <= 23).sort((a, b) => (b.club0 ? 1 : 0) - (a.club0 ? 1 : 0) || b.pot - a.pot || a.age - b.age).slice(0, 4)
+      .map(s => ({ id: s.id, first: s.first, last: s.last, sex: s.sex, skin: s.skin, hair: s.hair, quirk: s.quirk || null, kind: kind(s), born: S.season - s.age, team: S.team.name, club0: !!s.club0 }));
+    S.alumni = add.concat(S.alumni.filter(a => S.season - a.born <= 26 && !add.some(x => x.id === a.id))).sort((a, b) => (b.club0 ? 1 : 0) - (a.club0 ? 1 : 0)).slice(0, 8);
+  }
+  function alumniFor(S) {
+    const [lo, hi] = [0, [15, 17], [15, 17], [18, 20], [18, 20], [19, 26]][S.team.tier];
+    return S.alumni.filter(a => S.season - a.born >= lo && S.season - a.born <= hi && !S.roster.some(s => s.id === a.id));
   }
   const count = (S, sex) => S.roster.filter(s => s.sex === sex).length;
   function fillRoster(S, r, target, rookieLevel) {
@@ -273,7 +325,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       const have = S.roster.filter(s => s.sex === sex).map(s => ST.slice().sort((a, b) => s[b] - s[a])[0]);
       const kinds = KINDS.slice().sort((a, b) => have.filter(x => x === a[0]).length - have.filter(x => x === b[0]).length);
       const s = ownSwimmer(S, r, { level: rookieLevel, sex, kind: r.pick(kinds.slice(0, 3)), rookie: true, q: r.norm() * 3 * SPREAD[S.team.tier] });
-      S.roster.push(s); added.push(s);
+      joined(S, s); S.roster.push(s); added.push(s);
     }
     return added;
   }
@@ -284,7 +336,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     const label = sw.injured ? 'Injured' : f > 75 ? 'Exhausted' : f > 55 ? 'Tired' : sw.taper >= 50 && f < 40 ? 'Tapered' : f < 30 ? 'Fresh' : 'Training';
     return { mult: m, label, tone: { Injured: 'bad', Exhausted: 'bad', Tired: 'bad', Tapered: 'good', Fresh: 'good', Training: 'ok' }[label] };
   };
-  const raceMult = (sw, champs) => C.condition(sw).mult - (champs && QFX[sw.quirk] === 'big' ? 0.003 : 0);
+  const raceMult = (S, sw, champs) => C.condition(sw).mult - (champs && QFX[sw.quirk] === 'big' ? 0.003 : 0) - (champs && S.proj.s.suits ? 0.0013 : 0);
   C.teamAverages = S => ({ morale: Math.round(avg(S.roster.map(s => s.morale))), fatigue: Math.round(avg(S.roster.map(s => s.fatigue))), taper: Math.round(avg(S.roster.map(s => s.taper))) });
   const legEvent = (ev, i, sex) => LC.EVENTS[sex + ev.legDist + ev.legStrokes[i]];
   // Real relay records are slower than four individual records added up, so relay legs give a little back near the top of the scale.
@@ -308,7 +360,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     return sw.best[evId] || r2(LC.targetTime(sw, ev.dist, ev.stroke) * 1.01);
   };
   C.expectedTime = function (S, sw, evId) {
-    const ev = LC.EVENTS[evId], m = currentAny(S), k = raceMult(sw, m && m.kind === 'champs');
+    const ev = LC.EVENTS[evId], m = currentAny(S), k = raceMult(S, sw, m && m.kind === 'champs');
     if (ev.relay) return Math.min(...ev.legStrokes.map(st => LC.targetTime(sw, ev.legDist, st))) * k;
     return LC.targetTime(sw, ev.dist, ev.stroke) * k;
   };
@@ -324,7 +376,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     for (const sex of ['F', 'M']) for (let k = 0; k < 6; k++) {
       const off = hash(t.seed, sex, k) % 4, cohort = Math.floor((S.season + off) / 4), yr = (S.season + off) % 4;
       const r = LC.rng(hash(t.seed, sex, k, cohort));
-      const q = k === 0 ? 5.5 : [0, 2, 0.5, -1, -2.5, -3.5][k];
+      const q = k === 0 ? 4.5 : [0, 2.5, 1, -0.5, -1.5, -3][k];
       const s = makeSwimmer(r, { id: `r-${short}-${sex}${k}-${cohort}`, tier, level: t.strength + RIVAL_EXTRA[tier] + (yr - 1.5) * 1.2 * SPREAD[tier], sex, q: (q + r.norm() * 1.5) * SPREAD[tier],
         kind: k < 5 ? KINDS[(k + t.seed % 5) % 5] : KINDS[5 + (t.seed >>> 3) % 4], age: (tier <= 2 ? 15 : tier <= 4 ? 18 : 22) + yr });
       while (used[s.first + s.last]) s.last = r.pick(LAST);
@@ -393,7 +445,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     const m = C.nextMeet(S); if (!m) return {};
     const ch = m.kind === 'champs';
     return buildLineup(healthy(S), m.events, m.kind,
-      (s, e) => ratingIn(s, e) - (raceMult(s, ch) - 1) / 0.0042, (s, d, st) => LC.targetTime(s, d, st) * raceMult(s, ch));
+      (s, e) => ratingIn(s, e) - (raceMult(S, s, ch) - 1) / 0.0042, (s, d, st) => LC.targetTime(s, d, st) * raceMult(S, s, ch));
   };
   function checkLineup(S, m, lineup) { // -> {problems, clean}
     const problems = [], clean = {}, n = {}, lim = perSwimmer(m.kind), per = perEvent(m.kind);
@@ -456,7 +508,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     for (const { t, mine } of teams) {
       const pool = mine ? S.roster : rivalRoster(S, t.short);
       const get = x => mine ? pool.find(s => s.id === x) : pool[x];
-      const mult = s => mine ? raceMult(s, champs) : rivalMult(m.kind, me.tier);
+      const mult = s => mine ? raceMult(S, s, champs) : rivalMult(m.kind, me.tier) - (champs ? HEAT.mult * S.heat : 0);
       const ids = (mine ? M.lineup : M.rivals[t.short])[ev.id] || [];
       if (!ev.relay) {
         for (const x of ids) {
@@ -536,6 +588,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       if (s.best[id] && t >= s.best[id]) return false;
       const drop = s.best[id] ? s.best[id] - t : 0; s.best[id] = t; M.pbs++; s.xp += 10; s.morale = clamp(s.morale + 3, 0, 100);
       s.pbs = (s.pbs || 0) + 1;
+      if (lead && t < (S.teamRecords[id] || { time: Infinity }).time) { S.teamRecords[id] = { time: t, name: fullName(s), season: S.season }; M.recs = (M.recs || 0) + 1; S.tally.tr++; notes.push({ kind: 'record', text: `Team record in the ${LC.EVENTS[id].short}, leading off: ${LC.fmt(t)}` }); }
       notes.push({ kind: 'pb', text: `${fullName(s)}: best time${lead ? ' leading off' : ''}, ${LC.fmt(t)}${drop >= 0.01 ? ` (${LC.fmt(drop)} faster)` : ''}` });
       return true;
     };
@@ -556,11 +609,11 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
         }
         if (!row.exhibition && row.place === 1) { M.wins++; notes.push({ kind: 'win', text: `${row.name} ${ev.relay ? 'win' : 'wins'} the ${ev.short}` }); }
         if (champs && row.place <= 3) M.medals++;
-        if (!S.teamRecords[ev.id] || row.time < S.teamRecords[ev.id].time) { S.teamRecords[ev.id] = { time: row.time, name: row.name, season: S.season }; row.tags.push('TR'); notes.push({ kind: 'record', text: `Team record in the ${ev.short}: ${LC.fmt(row.time)}` }); M.recs = (M.recs || 0) + 1; }
+        if (!S.teamRecords[ev.id] || row.time < S.teamRecords[ev.id].time) { S.teamRecords[ev.id] = { time: row.time, name: row.name, season: S.season }; row.tags.push('TR'); notes.push({ kind: 'record', text: `Team record in the ${ev.short}: ${LC.fmt(row.time)}` }); M.recs = (M.recs || 0) + 1; S.tally.tr++; }
         if (!S.bestEver[ev.id] || row.time < S.bestEver[ev.id].time) S.bestEver[ev.id] = rec;
       }
       if (champs && row.time < mrOf(S, ev.id)) { S.meetRecords[S.team.tier + ev.id] = rec; row.tags.push('MR'); if (own) notes.push({ kind: 'record', text: `Championship record: ${LC.fmt(row.time)}` }); }
-      if (row.time < wrOf(S, ev.id)) { S.worldRecords[ev.id] = rec; row.tags.push('WR'); notes.push({ kind: 'record', text: `World record! ${row.name}, ${LC.fmt(row.time)}` }); }
+      if (row.time < wrOf(S, ev.id)) { S.worldRecords[ev.id] = rec; row.tags.push('WR'); if (own) S.tally.wr++; notes.push({ kind: 'record', text: `World record! ${row.name}, ${LC.fmt(row.time)}` }); }
     }
     if (!ev.relay) { // head to head with rival stars
       const best = rows.find(x => x.mine && x.place);
@@ -571,6 +624,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
         else if (won && h.w === 1) notes.push({ kind: 'rival', text: `${best.name} takes down ${row.name}, the ${row.team} star` });
       }
     }
+    if (M.results.length) { const o = M.results[M.results.length - 1]; o.rows = o.rows.filter(x => x.place === 1 || x.mine).slice(0, 3); } // only the latest race is kept in full
     M.results.push({ event: ev.id, rows: rows.slice(0, 8).map(x => ({ place: x.place, name: x.name, team: x.team, time: x.time, pts: x.pts, mine: x.mine, dq: x.dq, tags: x.tags })) });
     // a coach who gets it right is believed next time
     const mineRow = (results || []).find(x => x.coach), pl = n.simOpts.lanes.find(l => l.player);
@@ -592,8 +646,8 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     const place = table.findIndex(t => t.mine) + 1, n = table.length;
     S.record.w += n - place; S.record.l += place - 1;
     const good = 1 - (place - 1) / (n - 1);
-    const pay = 0.8 + 0.2 * tier, goalMet = champs && place <= S.goal.place;
-    let credits = Math.round(((champs ? 140 + 260 * good : 45 + 55 * good) + M.wins * 5 + M.pbs * 4) * pay);
+    const pay = [0, 1, 1.2, 1.35, 1.5, 1.6][tier], goalMet = champs && place <= S.goal.place;
+    let credits = Math.round(((champs ? 140 + 260 * good : 45 + 55 * good) + M.wins * 5 + M.pbs * 4) * pay * (1 + 0.07 * (S.proj.l.stand || 0)));
     if (goalMet) credits += S.goal.credits;
     let rep = champs ? CHAMP_REP[place] + (goalMet ? 2 : 0) : place === 1 ? 1 : place === n ? -0.5 : 0.3;
     rep += (M.recs || 0) && !champs ? 0.2 : 0;
@@ -617,18 +671,22 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       }
       setStar(s, tier);
     }
+    if (m.kind === 'dual' && place === 1 && !S.tally.duals.includes(tier)) S.tally.duals.push(tier);
     if (mvp) S.roster.find(s => s.id === mvp.id).morale = clamp(S.roster.find(s => s.id === mvp.id).morale + 3, 0, 100);
     let trophy = null;
     if (champs) {
       S.champ = { place, name: m.name, medals: M.medals, wins: M.wins }; S.team.prestige = clamp(S.team.prestige + [0, 12, 8, 6, 3, 1, -1, -3, -5][place], 0, 100);
       if (place <= 3) { trophy = { season: S.season, team: S.team.name, tier, name: m.name, place }; S.coach.trophies.push(trophy); }
+      if (tier === 5 && S.season % 4 === 0) S.tally.gm += M.medals;
+      if (!S.record.l) S.tally.clean++;
     }
+    const goals = checkGoals(S); for (const x of goals.slice().reverse()) levelUps.unshift(`Career goal: ${x.text}. +${x.reward} credits.`);
     const margin = place === 1 ? table[0].pts - table[1].pts : table[0].pts - M.scores[me];
     const text = champs ? (place === 1 ? `Champions of the ${m.name}. You are thrown in the pool with your phone in your pocket.` : place <= 3 ? `${ord(place)} at the ${m.name}. The medal table photo is slightly out of focus and perfect.` : place <= 5 ? `${ord(place)} at the ${m.name}. Solid. The bus ride home is loud.` : `${ord(place)} at the ${m.name}. A long, quiet bus ride and a lot of pizza.`)
       : place === 1 ? r.pick([margin < 12 ? 'Won it by a fingernail. Your voice is gone.' : 'A win that never looked in doubt.', 'First place, and only two towels lost.', 'A win. The team sings on the bus. Badly.', 'Job done. Somebody has already eaten the victory cake.', 'A win, and the timers said thank you.', 'You win. The mascot attempts a cartwheel.'])
         : place === n ? r.pick([margin < 12 ? 'So close. A few hundredths here and there.' : 'A tough one. Back to work on Monday.', 'They were better today. Not by much, and not for long.', 'A loss, but the times are moving the right way.'])
           : r.pick(['A decent day in a busy pool.', 'Middle of the pack, with something to build on.', 'Four teams, one warm-down pool, no serious collisions.', 'Good swims in there if you know where to look.']);
-    const res = { place, table, credits, xp, rep: r2(S.coach.rep - before), pbs: M.pbs, wins: M.wins, mvp, text, levelUps, trophy, goalMet: champs ? goalMet : null, coachLevelUp: up, meet: { name: m.name, kind: m.kind, week: m.week } };
+    const res = { place, table, credits, xp, rep: r2(S.coach.rep - before), pbs: M.pbs, wins: M.wins, mvp, text, levelUps, goals, trophy, goalMet: champs ? goalMet : null, coachLevelUp: up, meet: { name: m.name, kind: m.kind, week: m.week } };
     m.done = true; m.result = { place, table: table.map(t => ({ short: t.short, pts: t.pts })), credits, pbs: M.pbs };
     S.lastMeet = res; S.meetRun = null; S.phase = champs ? 'offseason' : 'week';
     return res;
@@ -655,7 +713,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       const q = QFX[s.quirk], wasTired = s.fatigue > 78;
       if (s.injured) { s.fatigue = r2(Math.max(0, s.fatigue * 0.7 - 6)); s.taper = r2(s.taper * 0.8); continue; }
       const age = S.team.tier === 5 ? (s.age < 24 ? 1 : s.age < 28 ? 0.7 : 0.35) : s.age < 17 ? 1.15 : 1;
-      const k = 0.3 * [0, 0.45, 1, 1.4][effort] * fac * coach * age * (0.8 + s.morale / 300) * (wasTired ? 0.5 : 1) * (q === 'work' ? 1.12 : 1);
+      const k = 0.3 * [0, 0.45, 1, 1.4][effort] * fac * coach * age * (0.8 + s.morale / 300) * (wasTired ? 0.5 : 1) * (q === 'work' ? 1.12 : 1) * (S.proj.s.lab ? 1.12 : 1);
       const order = ST.slice().sort((a, b) => s[b] - s[a]);
       const keys = [['speed', W[0]], ['endur', W[1]], ['tech', W[2]], [order[0], W[3]], [order[1], W[4]], [order[2], W[5]], [order[3], W[5]]];
       let best = null;
@@ -694,7 +752,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     if (S.week >= 8) { S.phase = 'offseason'; return { ok: true, messages }; }
     const cost = sum(S.roster.map(s => s.salary)), net = GRANT[S.team.tier] - cost, was = S.credits;
     S.credits = Math.max(0, S.credits + net);
-    messages.push(net >= 0 ? `Club funding covered the week: +${net} CC.` : was + net < 0 ? 'Money ran out, so the parents ran a bake sale. The week is covered.' : `Weekly costs were ${-net} CC above club funding.`);
+    if (net < 0 && was + net < 0) messages.push('Money ran out, so the parents ran a bake sale. The week is covered.');
     for (const s of S.roster) {
       if (s.injured && --s.injured === 0) messages.push(`${fullName(s)} is back in the water.`);
       s.morale = r2(clamp(s.morale + (62 + S.facilities.dorm * 2 - s.morale) * 0.12, 0, 100)); s.rested = false;
@@ -704,7 +762,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     S.inbox = S.inbox.filter(x => !x.done && S.week - x.week <= 2).slice(-6);
     addInbox(S, r); if (r() < 0.3) addInbox(S, r);
     if (S.week === 7) messages.push('No meet this week. The championship is next.');
-    return { ok: true, messages };
+    return { ok: true, messages, funding: net };
   };
   C.restCost = S => 10 + 5 * S.team.tier;
   C.rest = function (S, id, cost) {
@@ -720,13 +778,24 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
   // ---------- recruiting and facilities ----------
   const BLURBS = ['Shows up early. Suspiciously early.', 'Raw, but the feel for the water is real.', 'Coach at the old team cried when we called.', 'Great underwaters, questionable open turns.', 'Asked about the snack budget first.',
     'Races better than they train.', 'Never misses a session.', 'Taught themselves from old race videos.', 'Whole family swims. Even the dog.', 'Has a finish worth copying.', 'Hates losing, even at cards.', 'Quiet on deck, loud in the last 15 meters.'];
-  function makeProspects(S, r) {
+  function makeProspects(S, r, { boost = 0, alum = false } = {}) {
     const tier = S.team.tier; S.prospects = [];
     const sexes = count(S, 'M') < count(S, 'F') ? ['M', 'M', 'F', 'M'] : ['F', 'F', 'M', r() < 0.5 ? 'M' : 'F'];
+    const levelNow = TIER_R[tier] - 1.5 + S.team.prestige / 40 + S.facilities.dorm * 0.4 + (S.proj.l.academy || 0) * 0.8 * SPREAD[tier];
+    const price = p => Math.round((25 + p.star * 26 + Math.max(0, p.pot - rate(p) - 5) * 4) * (0.6 + tier * 0.4) / 5) * 5;
     for (const sex of shuffle(r, sexes)) {
-      const p = ownSwimmer(S, r, { level: TIER_R[tier] - 1.5 + S.team.prestige / 40 + S.facilities.dorm * 0.4, sex, rookie: true, q: clamp(r.norm(), -1.6, 2.4) * 4 * SPREAD[tier] });
-      p.cost = Math.round((25 + p.star * 26 + Math.max(0, p.pot - rate(p) - 5) * 4) * (0.6 + tier * 0.4) / 5) * 5;
+      const p = ownSwimmer(S, r, { level: levelNow, sex, rookie: true, q: (clamp(r.norm(), -1.6, 2.4) * 4 + boost) * SPREAD[tier] });
+      p.cost = price(p);
       p.blurb = r.pick(BLURBS); S.prospects.push(p);
+    }
+    const old = alumniFor(S), again = r(); // somebody who swam for you before
+    if (old.length && (alum || again < 0.2)) {
+      const a = old.find(x => x.club0) || r.pick(old), age = S.season - a.born;
+      const p = ownSwimmer(S, r, { level: levelNow, sex: a.sex, kind: a.kind, rookie: true, q: (2.5 + 2 * r()) * SPREAD[tier] });
+      Object.assign(p, { id: a.id, first: a.first, last: a.last, skin: a.skin, hair: a.hair, age, trust: 75, club0: a.club0 }); if (a.quirk) p.quirk = a.quirk; else delete p.quirk;
+      if (p.yr != null) { p.yr = clamp(age - 18, 0, 2); p.year = YEARS[p.yr]; }
+      p.cost = Math.round(price(p) * 0.8 / 5) * 5; p.blurb = `Swam for you at ${a.team}. Still has the cap.`;
+      S.prospects[Math.max(0, S.prospects.findIndex(x => x.sex === a.sex))] = p;
     }
   }
   C.refreshProspects = function (S) {
@@ -740,8 +809,9 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     if (S.phase !== 'week') return { ok: false, why: 'Not during a meet.' };
     if (!p) return { ok: false, why: 'That swimmer has signed elsewhere.' };
     if (S.roster.length >= C.rosterCap(S)) return { ok: false, why: 'The roster is full. Release someone or improve the team house.' };
-    if (S.credits < p.cost) return { ok: false, why: `You need ${p.cost} CC.` };
-    S.credits -= p.cost; S.prospects = S.prospects.filter(x => x !== p); delete p.cost; delete p.blurb; p.r0 = r2(rate(p)); S.roster.push(p);
+    if (S.credits < p.cost) return { ok: false, why: `You need ${p.cost} credits.` };
+    S.credits -= p.cost; S.prospects = S.prospects.filter(x => x !== p); delete p.cost; delete p.blurb; p.r0 = r2(rate(p)); joined(S, p); S.roster.push(p); syncRecords(S, S.season);
+    S.alumni = S.alumni.filter(a => a.id !== p.id); if (p.club0 && S.team.tier === 5) S.tally.loyal = 1;
     return { ok: true, why: '' };
   };
   C.release = function (S, id) {
@@ -758,10 +828,71 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
   C.upgrade = function (S, key) {
     if (!(key in C.FACILITIES)) return { ok: false, why: 'Unknown facility.' };
     const c = C.upgradeCost(S, key);
+    if (S.phase === 'over') return { ok: false, why: 'You have retired.' };
     if (c == null) return { ok: false, why: 'Already the best it can be.' };
-    if (S.credits < c) return { ok: false, why: `You need ${c} CC.` };
+    if (S.credits < c) return { ok: false, why: `You need ${c} credits.` };
     S.credits -= c; S.facilities[key]++; return { ok: true, why: '' };
   };
+
+  // ---------- projects: things to spend on. Some last a season, some stay with the team ----------
+  const PRICE = [0, 0.5, 0.7, 1.05, 1.6, 2.3];
+  const lift = (S, d, stats) => { for (const s of S.roster) if (!s.injured) for (const k of stats) { const key = k === 'main' ? ST.slice().sort((a, b) => s[b] - s[a])[0] : k; s[key] = r2(s[key] + d * clamp(room(s, key) / 10, 0, 1)); } };
+  const tire = (S, f, w, m) => { for (const s of S.roster) { s.fatigue = r2(clamp(s.fatigue + f, 0, 100)); s.work = clamp(s.work + w, 0, 100); s.morale = r2(clamp(s.morale + m, 0, 100)); } };
+  // w: [first, last week], n: times a season, levels: price steps of something that stays, t: lowest tier
+  const PROJECTS = [
+    { id: 'camp', name: 'Training camp', text: 'Better turns and best strokes now. Very tired after. Weeks 1 to 5.', cost: 180, w: [1, 5], n: 1, done: 'Three practices a day and one shower. Better, and barely awake.', run: S => { lift(S, 1, ['tech', 'main']); tire(S, 14, 14, 2); } },
+    { id: 'altitude', name: 'Altitude camp', text: 'Stamina, and a bigger taper later. Tired for weeks. Weeks 3 to 5.', cost: 260, w: [3, 5], n: 1, t: 3, done: 'Thin air, thick soup. Everyone is slow now and dangerous later.', run: S => { lift(S, 1.2, ['endur']); tire(S, 18, 24, -2); } },
+    { id: 'lab', name: 'Sports scientist', text: 'Training works 12% better until the season ends. Hire early.', cost: 240, w: [1, 5], n: 1, done: 'A stranger with a laptop is filming everybody\'s elbows.' },
+    { id: 'scout', name: 'Scouting trip', text: 'A better list of recruits, today. They still want paying. Twice a season.', cost: 130, w: [1, 8], n: 2, done: 'You saw nine pools and ate nine hot dogs. The new list is better.', run: S => makeProspects(S, rnd(S), { boost: 5 }) },
+    { id: 'suits', name: 'Fast suits', text: 'A little faster at the championship. Worn out after. Weeks 6 to 8.', cost: 220, w: [6, 8], n: 1, done: 'They take 20 minutes to put on. Nobody can sit down.' },
+    { id: 'alumni', name: 'Alumni night', text: 'Good mood, and an old swimmer may want back in. A late night.', cost: 80, w: [1, 7], n: 1, done: '', run: S => { tire(S, 4, 0, 6); if (!alumniFor(S).length) return 'Lovely evening. Everyone who ever swam here was faster back then.'; makeProspects(S, rnd(S), { alum: true }); return 'Lovely evening. One of your old swimmers is on the recruit list.'; } },
+    { id: 'stand', name: 'New stand', text: 'Meets pay 7% more per level. Gone if you change jobs.', cost: 320, levels: [1, 1.6, 2.4, 3.4], done: 'More seats. The front row gets wet and loves it.' },
+    { id: 'academy', name: 'Junior program', text: 'Better recruits and newcomers per level. Gone if you change jobs.', cost: 300, levels: [1, 1.8, 3], done: 'Forty small swimmers, thirty-eight goggles.' },
+    { id: 'statue', name: 'A statue of you', text: 'Does nothing at all. Needs a title here.', cost: 1600, levels: [1], t: 5, done: 'Bronze, twice your size, holding a stopwatch. The pigeons approve.' }
+  ];
+  C.projects = function (S) {
+    const tier = S.team.tier, champ = S.coach.trophies.some(t => t.place === 1 && t.team === S.team.name);
+    return PROJECTS.filter(p => tier >= (p.t || 1)).map(p => {
+      const level = p.levels ? S.proj.l[p.id] || 0 : 0, max = p.levels ? p.levels.length : 0, bought = S.proj.s[p.id] || 0, owned = p.levels ? level >= max : bought >= p.n;
+      const cost = Math.round(p.cost * PRICE[tier] * (p.levels ? p.levels[Math.min(level, max - 1)] : 1) / 10) * 10;
+      const why = S.phase !== 'week' ? 'Not right now.' : owned ? (p.levels ? 'Already as good as it gets.' : 'Done for this season.') : p.id === 'statue' && !champ ? 'Win a title here first.' : p.w && S.week < p.w[0] ? `Opens in week ${p.w[0]}.` : p.w && S.week > p.w[1] ? 'Too late this season.' : S.credits < cost ? `You need ${cost} credits.` : '';
+      return { id: p.id, name: p.name, text: p.text, cost, owned, ...(p.levels ? { level, max } : {}), ok: !why, why };
+    });
+  };
+  C.buyProject = function (S, id) {
+    const p = C.projects(S).find(x => x.id === id), P = PROJECTS.find(x => x.id === id);
+    if (!p) return { ok: false, why: 'There is no such project.', text: '' };
+    if (!p.ok) return { ok: false, why: p.why, text: '' };
+    S.credits -= p.cost; if (P.levels) S.proj.l[id] = p.level + 1; else S.proj.s[id] = (S.proj.s[id] || 0) + 1;
+    return { ok: true, why: '', text: (P.run && P.run(S)) || P.done };
+  };
+
+  // ---------- career goals ----------
+  const golds = S => S.coach.trophies.filter(t => t.place === 1);
+  const beaten = S => sum(S.coach.history.map(h => +String(h.record).split('-')[0] || 0)) + (S.phase === 'offers' || S.phase === 'over' ? 0 : S.record.w);
+  const worldsRun = S => { const w = golds(S).filter(t => t.name === 'World Championships').map(t => t.season); return w.some(x => w.includes(x + 2)) ? 1 : w.some(x => x + 2 >= S.season) ? 0.5 : 0; };
+  const GOALS = [
+    ['title1', 'Win a championship', 150, S => golds(S).length],
+    ['dual5', 'Win a dual at all five levels', 400, S => S.tally.duals.length / 5],
+    ['grow', 'Raise one swimmer by 5 overall', 250, S => Math.max(0, ...S.roster.map(s => (rate(s) - (s.j0 || rate(s))) / 5))],
+    ['clean', 'Lose to nobody for a whole season', 400, S => S.tally.clean || (S.record.l || S.phase === 'offers' ? 0 : S.record.w / 17)],
+    ['titles3', 'Win titles at three levels', 400, S => new Set(golds(S).map(t => t.tier)).size / 3],
+    ['tr120', 'Break 120 team records', 300, S => S.tally.tr / 120],
+    ['beat150', 'Beat 150 teams', 400, S => beaten(S) / 150],
+    ['top', 'Coach a national team', 200, S => S.team.tier / 5],
+    ['loyal', 'Take a swimmer from your first club to the national team', 500, S => S.tally.loyal || (S.roster.some(s => s.club0) || S.alumni.some(a => a.club0) ? S.team.tier / 6 : 0)],
+    ['medal', 'Coach a Games medalist', 300, S => S.tally.gm],
+    ['wr1', 'Coach a world record', 300, S => S.tally.wr],
+    ['wr10', 'Coach ten world records', 700, S => S.tally.wr / 10],
+    ['worlds2', 'Win two World Championships in a row', 700, worldsRun],
+    ['games', 'Win the Games', 800, S => golds(S).some(t => t.name === 'The Games') ? 1 : 0]
+  ];
+  C.longGoals = S => GOALS.map(([id, text, reward, f]) => { const done = S.goalsDone[id] != null; return { id, text, progress: done ? 1 : r2(clamp(f(S), 0, 1)), done, reward }; });
+  function checkGoals(S) {
+    const got = C.longGoals(S).filter(x => !x.done && x.progress >= 1).map(({ id, text, reward }) => ({ id, text, reward }));
+    for (const x of got) { S.goalsDone[x.id] = S.season; S.credits += x.reward; }
+    return got;
+  }
 
   // ---------- inbox ----------
   // One situation: key, {t:[min,max tier], w:[min,max week]}, from, title, text, choices.
@@ -771,7 +902,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
   const Q = [
     ['goggles', {}, '{A}', 'Goggles full of water', 'My goggles came off on the dive again. I swam the whole 100 with one eye shut and hit the wall with my face.',
       ['Practice dives, chin down', 'Better starts, a bit tired', ['Forty dives later the goggles stay put. So does the chin.', { tech: 1, sf: 4 }]],
-      ['Buy new goggles', 'Costs 15 CC', ['The new pair fits. {A} looks like a very fast insect.', { c: -15, sm: 6 }]],
+      ['Buy new goggles', 'Costs 15 credits', ['The new pair fits. {A} looks like a very fast insect.', { c: -15, sm: 6 }]],
       ['Tell a story about your own goggles', 'Free laugh', ['You once swam a 1500 with goggles round your mouth. Everyone feels better.', { m: 2 }]]],
     ['laneline', {}, '{A}', 'Lane line versus arm', '{B} and I both swim fly in lane 3. I now have lane-line rash from wrist to elbow and a grudge.',
       ['Split the fly swimmers up', 'Calm lanes', ['Peace returns. The lane line misses the attention.', { sm: 5, bm: 3 }]],
@@ -779,24 +910,24 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     ['fiveam', {}, 'Pool manager', 'The 5 a.m. slot', 'The badminton club gave up their 5 a.m. booking. Fifty meters, all yours, very dark.',
       ['Take it', 'Fitter, sleepier, grumpier', ['Everybody comes. Nobody speaks until 6.15.', { sx: 10, x: 12, f: 6, m: -3, endur: 0.8 }]],
       ['Let them sleep', 'Happier, fresher', ['You are briefly the most popular coach in the world.', { m: 4, f: -3 }]],
-      ['Take it, with pancakes', 'Costs 30 CC', ['Pancakes on deck is against nine rules. Worth it.', { c: -30, f: 4, m: 3, x: 12 }]]],
+      ['Take it, with pancakes', 'Costs 30 credits', ['Pancakes on deck is against nine rules. Worth it.', { c: -30, f: 4, m: 3, x: 12 }]]],
     ['parent', { t: [1, 2] }, 'A parent', 'A few thoughts on your sets', 'I timed every length from the balcony and made a spreadsheet. {A} should clearly swim more 200 fly. I have charts.',
       ['Read the spreadsheet', 'Takes an evening, might help', 0.5, ['Hidden on tab 9 is a really good point about {A}\'s turns.', { tech: 1, x: 8 }], ['It is 40 tabs of nothing. You now know a lot about fonts.', { x: 3 }]],
       ['Offer a job as a timer', 'Meets run better', ['Best timer you ever had. Hundredths matter to this one.', { r: 0.5, c: 15 }]],
       ['Parents stay off the deck', 'Firm but fair', ['Calm on deck. A little frost in the parking lot.', { m: 2, r: -0.3 }]]],
     ['scoreboard', {}, 'Meet director', 'The scoreboard has a view', 'Our scoreboard shows every time as 88:88.88. We need hand timers, or we could rent one.',
       ['Volunteer your swimmers as timers', 'Kind, a bit tiring', ['Three stopwatches a lane, like the old days. The hosts are grateful.', { r: 0.8, f: 2 }]],
-      ['Chip in for the rental', 'Costs 40 CC', ['Bright, correct and visible from space.', { c: -40, r: 1, m: 2 }]],
+      ['Chip in for the rental', 'Costs 40 credits', ['Bright, correct and visible from space.', { c: -40, r: 1, m: 2 }]],
       ['Claim the 88:88 as a record', 'Slowest ever', ['The certificate goes on the clubhouse wall.', { m: 3 }]]],
     ['suit', { t: [2, 5] }, '{A}', 'I left my tech suit at home', 'It is on my bed. I can see it in my mind. It is dry and smug.',
       ['Lend the spare', 'It almost fits', ['Twenty-five minutes and two helpers to get it on. Fast suit, purple swimmer.', { sm: 4, sf: 2 }]],
-      ['Send someone to fetch it', 'Costs 20 CC in petrol', ['It arrives with four minutes to spare. {A} hugs a towel in relief.', { c: -20, sm: 7 }]],
+      ['Send someone to fetch it', 'Costs 20 credits in petrol', ['It arrives with four minutes to spare. {A} hugs a towel in relief.', { c: -20, sm: 7 }]],
       ['Suits do not swim, swimmers do', 'Could inspire, could not', 0.5, ['{A} races in a training suit and grins for a week.', { sm: 8, sx: 15 }], ['The training suit fills up like a parachute.', { sm: -6 }]]],
     ['caps', { t: [1, 2], w: [6, 8] }, 'The whole team', 'Cap decorating night', 'It is championship tradition. We need permanent markers, a table nobody loves, and you to look away.',
-      ['Host it with pizza', 'Costs 25 CC', ['Sharks, flames and one very detailed potato. Team spirit is sky high.', { c: -25, m: 7 }]],
+      ['Host it with pizza', 'Costs 25 credits', ['Sharks, flames and one very detailed potato. Team spirit is sky high.', { c: -25, m: 7 }]],
       ['Yes, one hour, then bed', 'Free, fresh legs', ['Finished by nine. The markers have not come off the table.', { m: 4, t: 3 }]]],
     ['shave', { t: [3, 5], w: [6, 8] }, 'Team captains', 'Shave-down tonight', 'Legs, arms, the usual. The hotel has asked us not to block the drains like last year.',
-      ['Book the pool showers', 'Costs 30 CC, no drama', ['Everyone feels like a dolphin at warm-up tomorrow.', { c: -30, t: 7, m: 4 }]],
+      ['Book the pool showers', 'Costs 30 credits, no drama', ['Everyone feels like a dolphin at warm-up tomorrow.', { c: -30, t: 7, m: 4 }]],
       ['Bring a bucket and sweep up', 'Free, a bit risky', 0.7, ['Smooth swimmers, clean drains. A miracle.', { t: 5, m: 4 }], ['The drain did not make it. The bill did.', { c: -35, t: 5 }]],
       ['Skip it, save the energy', 'No fuss', ['They nod politely, then do it anyway.', { m: -2, t: 3 }]]],
     ['taper', { w: [6, 8] }, '{A}', 'I feel terrible', 'We are resting but my arms feel like bread. Also I cried at a cereal advert and {B} is breathing too loudly.',
@@ -804,7 +935,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       ['A few fast 25s to wake up', 'Sharp, a little work', ['The third one feels like flying.', { sm: 4, speed: 0.6, sf: 2 }]],
       ['Give them a big set to calm down', 'Tiring', ['They are calm now. Also tired, which was the opposite of the idea.', { sm: 2, sf: 12, t: -4 }]]],
     ['chlorine', {}, '{A}', 'My hair has gone green', 'It is not subtle. {B} called me a mermaid and then a houseplant.',
-      ['Fund proper swim shampoo', 'Costs 15 CC', ['Order restored. The showers smell of oranges.', { c: -15, m: 3 }]],
+      ['Fund proper swim shampoo', 'Costs 15 credits', ['Order restored. The showers smell of oranges.', { c: -15, m: 3 }]],
       ['Declare green the team color', 'Free solidarity', ['By Friday three more are green on purpose.', { m: 4, r: -0.2 }]]],
     ['fever', {}, '{A}', 'Sniffles before the meet', 'I feel mostly fine. My nose is running faster than my 50.',
       ['Stay home and rest', 'Lighter week', ['Soup and films. Back in three days, bored and fresh.', { sf: -14, sm: 1 }]],
@@ -819,7 +950,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       ['Drill relay starts', 'Sharper, safer', ['Arms swinging, toes on the edge, nobody early.', { tech: 1, x: 8, f: 3 }]],
       ['Tell them to stay bold', 'Good for the mood', ['They are thrilled. The official is not.', { m: 3, r: -0.3 }]]],
     ['paceclock', {}, 'Assistant coach', 'The pace clock died', 'It stopped at 14 past. Three swimmers have been on the same rest interval since Tuesday.',
-      ['Buy a new one', 'Costs 35 CC', ['Four colorful hands. It is beautiful. Practice is on time.', { c: -35, x: 15, m: 2 }]],
+      ['Buy a new one', 'Costs 35 credits', ['Four colorful hands. It is beautiful. Practice is on time.', { c: -35, x: 15, m: 2 }]],
       ['Shout the seconds yourself', 'Free, hard on the voice', ['You lose your voice by Thursday. Some call it a peaceful week.', { x: 6, m: 1 }]]],
     ['kickboard', {}, 'Pool manager', 'Kickboard tower', 'Somebody stacked 41 kickboards on the diving tower. It is impressive. It is also over the baby class.',
       ['Everyone puts them back', 'Clean slate', ['Done in four minutes. There is a photo, which you frame.', { m: 2, r: 0.2 }]],
@@ -832,12 +963,12 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       ['Back to work, superstar', 'Focus', ['{A} grins and gets back in. The sandwich is retired.', { sx: 15, sm: -1 }]]],
     ['lostbus', {}, 'Bus driver', 'I think this is the wrong pool', 'It is a car wash. Warm-up starts in 20 minutes and it is 15 away.',
       ['Stretch on the bus', 'Make the best of it', 0.65, ['Dynamic warm-up in the aisle. You arrive warm, late and laughing.', { m: 4 }], ['Someone gets bus sick in a swim cap.', { m: -3, f: 3 }]],
-      ['Pay for taxis', 'Costs 35 CC, calm arrival', ['Four taxis, twelve swimmers, one mascot head.', { c: -35, m: 2, f: -2 }]]],
+      ['Pay for taxis', 'Costs 35 credits, calm arrival', ['Four taxis, twelve swimmers, one mascot head.', { c: -35, m: 2, f: -2 }]]],
     ['exam', { t: [1, 4] }, '{A}', 'Exams this week', 'Three exams, two essays, and I dreamed that the history paper was in butterfly.',
       ['Take two days off', 'Fresh mind', ['{A} passes everything and comes back smiling.', { sm: 7, sf: -8 }]],
       ['Study group on deck', 'Everybody helps', ['Flash cards in plastic bags between sets. It somehow works.', { m: 3, x: 6 }]]],
     ['showers', {}, 'The whole team', 'Cold showers again', 'Day four. We have made a chart of who screams highest.',
-      ['Fix the boiler', 'Costs 45 CC', ['Hot water. Someone kisses the pipe.', { c: -45, m: 7 }]],
+      ['Fix the boiler', 'Costs 45 credits', ['Hot water. Someone kisses the pipe.', { c: -45, m: 7 }]],
       ['Call it an ice bath', 'Free, technically recovery', 0.6, ['They believe you. Their legs do feel better.', { f: -6, m: -1 }], ['Nobody believes you.', { m: -4, f: -3 }]]],
     ['nemesis', {}, '{A}', 'They stared at me in the ready room', 'The favorite sat opposite and did not blink for ten minutes. I ate a whole orange, peel and all.',
       ['Teach the headphone trick', 'Calm nerves', ['Music on, eyes closed. {A} hums all the way to the blocks.', { sm: 6 }]],
@@ -848,7 +979,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     ['bellyflop', {}, 'Town council', 'Charity belly flop', 'We are raising money for swim lessons. Would the coach open the show?',
       ['Do it', 'It will sting', ['The sound echoes for a full second. The town adores you.', { r: 1.5, m: 5 }]],
       ['Send the team to teach lessons', 'Good cause, a bit tiring', ['Thirty new kids can float. {A} cries a little.', { r: 1.2, f: 3, sm: 5 }]],
-      ['Donate quietly', 'Costs 30 CC', ['A warm letter arrives.', { c: -30, r: 1 }]]],
+      ['Donate quietly', 'Costs 30 credits', ['A warm letter arrives.', { c: -30, r: 1 }]]],
     ['backwall', {}, '{A}', 'I counted wrong', 'Five strokes from the flags. I took six. My head found the wall and the wall won.',
       ['Flag-count drills', 'Better finishes', ['{A} hits it perfectly nineteen times out of twenty. We do not discuss the other one.', { back: 0.8, tech: 0.6, sf: 3 }]],
       ['Pad the wall with a kickboard', 'Free and cuddly', ['Confidence is back. So is the headache, but less.', { sm: 5 }]]],
@@ -860,7 +991,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       ['Do 10 x 25 fly instead', 'Good form, gentle', ['Crisp, tall and over in time for breakfast.', { fly: 0.6, f: 2, m: 2 }]],
       ['Rub it out', 'Mercy', ['A cheer goes up that can be heard in the parking lot.', { m: 4 }]]],
     ['mascot', {}, 'Fan club', 'We found the mascot', 'It was in a cupboard, damp. The smell has a personality. May we use it on Saturday?',
-      ['Wash it first', 'Costs 20 CC', ['It shrank a bit. It is adorable now.', { c: -20, m: 5, r: 0.4 }]],
+      ['Wash it first', 'Costs 20 credits', ['It shrank a bit. It is adorable now.', { c: -20, m: 5, r: 0.4 }]],
       ['As it is', 'Bold', 0.5, ['The rival team gives it plenty of room. So does everyone.', { m: 5 }], ['The first two rows leave. It is a quiet meet.', { m: 1, r: -0.5 }]]],
     ['reporter', {}, 'Local paper', 'A quick interview', 'Our readers want to know the secret of your team. Also, is it true that swimmers wee in the pool?',
       ['Praise the swimmers', 'Team first', ['A lovely half page. {A} buys nine copies.', { m: 4, r: 0.6 }]],
@@ -875,10 +1006,10 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       ['Send just {A}', 'Focused', ['{A} comes back with a folder and a new pull.', { free: 1, sf: 3 }]],
       ['Not this week', 'Rest instead', ['The hips stay where they are. So do the swimmers, in bed.', { f: -4 }]]],
     ['altitude', { t: [4, 5], w: [1, 5] }, 'Federation', 'Mountain camp', 'One week at 2,000 meters. Thin air, thick soup.',
-      ['Everybody goes', 'Costs 120 CC, fitter and tired', ['They come back with big lungs and beards, including some who left without one.', { c: -120, endur: 1.2, f: 8, x: 25, m: 3 }]],
+      ['Everybody goes', 'Costs 120 credits, fitter and tired', ['They come back with big lungs and beards, including some who left without one.', { c: -120, endur: 1.2, f: 8, x: 25, m: 3 }]],
       ['Stay at sea level', 'Free', ['More oxygen, less soup.', { m: 1 }]]],
     ['towel', {}, 'Team manager', 'The towel situation', 'We left with 14 towels and came home with 9, plus a sock from the other team.',
-      ['Buy a stack', 'Costs 20 CC', ['Dry swimmers are happy swimmers.', { c: -20, m: 4 }]],
+      ['Buy a stack', 'Costs 20 credits', ['Dry swimmers are happy swimmers.', { c: -20, m: 4 }]],
       ['Trade the sock', 'Diplomacy', 0.5, ['Hostage exchange at dawn. All towels returned.', { m: 4, r: 0.3 }], ['They deny everything. It was a nice sock.', { m: 1 }]]],
     ['dive', {}, '{A}', 'Belly first', 'My start today sounded like a dropped lasagne. Can we fix it before anyone else hears?',
       ['Stay late together', 'Better starts', ['By the end it sounds like a knife going into water.', { tech: 1.4, sf: 3 }]],
@@ -889,7 +1020,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       ['Explain energy systems', 'Educational', ['You draw a diagram. The pillow stays.', { x: 12 }]]],
     ['oldcoach', {}, 'Your first coach', 'A letter', 'I watched your last meet. Your turns are lovely. Your clipboard is upside down.',
       ['Ask for advice', 'Learn something', ['Eight pages, all of it useful, one page about soup.', { x: 30 }]],
-      ['Invite them to speak', 'Costs 15 CC in tea', ['The team hears about cotton suits and no goggles. They train like demons.', { c: -15, m: 6, x: 10 }]]],
+      ['Invite them to speak', 'Costs 15 credits in tea', ['The team hears about cotton suits and no goggles. They train like demons.', { c: -15, m: 6, x: 10 }]]],
     ['hotel', { t: [2, 5] }, 'Hotel desk', 'Noise on floor 3', 'Your swimmers are racing luggage trolleys. One of them has excellent form.',
       ['Lights out at nine', 'Sleep', ['Silence. Then giggling. Then silence.', { f: -4, m: -1 }]],
       ['Cards in the lobby instead', 'Good spirits', ['A tournament begins. {A} cheats beautifully.', { m: 4 }]]],
@@ -904,7 +1035,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       ['Feed the team', 'Morale', ['Eleven cakes, nine minutes.', { m: 7, f: -2 }]]],
     ['cramp', {}, '{A}', 'Cramp in the kick set', 'My calf folded itself in half. I was brave until I was not.',
       ['Stretch and hydrate plan', 'Sensible', ['A bigger water bottle now goes everywhere, like a pet.', { sf: -8, sm: 2 }]],
-      ['Buy a foam roller for the team', 'Costs 25 CC', ['The noises are terrible. The legs are great.', { c: -25, f: -6 }]]],
+      ['Buy a foam roller for the team', 'Costs 25 credits', ['The noises are terrible. The legs are great.', { c: -25, f: -6 }]]],
     ['backstart', {}, '{A}', 'I slipped on the backstroke start', 'My feet left. I did not. I just sort of sat down in the water.',
       ['Practice with the wedge', 'Better backstroke', ['Up, over and in through one hole. Mostly.', { back: 1.2, sf: 3 }]],
       ['Laugh it off together', 'Free', ['The slow-motion replay is now the team greeting.', { m: 3, sm: 3 }]]]
@@ -950,24 +1081,35 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
   };
 
   // ---------- schedule ----------
-  const CH_ORDER = ('F400im M400im F100fly M100breast F4x100free M4x100free M400free F400free F50back M50back F100breast M100fly X4x100free F200free M200free F100back M100back F1500free M1500free F50breast M50breast ' +
-    'F200im M200im M4x200free F200fly M200fly F800free M800free F50fly M50fly F4x200free M100free F100free M200breast F200breast X4x100medley M200back F200back M50free F50free F4x100medley M4x100medley').split(' ');
-  const champsOrder = () => CH_ORDER.filter(id => LC.EVENTS[id]).concat(LC.EVENT_LIST.map(e => e.id).filter(id => !CH_ORDER.includes(id)));
+  // Order of events: medley relays open, free relays close, and events that hurt in the same way are kept apart
+  const MEET_ORDER = '1500free 800free 200free 100back 100breast 200fly 50free 400im 50back 100free 50breast 200back 100fly 200breast 400free 50fly 200im'.split(' ');
+  const CHAMP_ORDER = '1500free 50breast 200back 100fly 200free X4x100medley 100breast 400im 50back 50free 200fly 4x200free 800free 100back 200breast 50fly 100free X4x100free 200im 400free'.split(' ');
+  const champsOrder = () => ['4x100medley', ...CHAMP_ORDER, '4x100free'].flatMap(x => x[0] === 'X' ? [x] : ['F' + x, 'M' + x]).filter(id => LC.EVENTS[id]);
+  function orderEvents(ids) {
+    const at = id => MEET_ORDER.indexOf(id.slice(1)), side = sex => ids.filter(id => LC.EVENTS[id].sex === sex && !LC.EVENTS[id].relay).sort((a, b) => at(a) - at(b));
+    const rel = k => ids.filter(id => LC.EVENTS[id].relay && LC.EVENTS[id].stroke === k), W = side('F'), M = side('M'), out = [];
+    const first = W.length >= M.length ? [W, M] : [M, W];
+    for (let i = 0; i < first[0].length; i++) { out.push(first[0][i]); if (first[1][i]) out.push(first[1][i]); }
+    return [...rel('medley'), ...out, ...rel('free')];
+  }
+  C._orderEvents = orderEvents; // for tests
   C.champsName = S => ['', 'County Championships', 'Regional Championships', 'Collegiate Cup', 'Grand Collegiate Championships', S.season % 4 === 0 ? 'The Games' : S.season % 2 ? 'World Championships' : 'Continental Championships'][S.team.tier];
   function pickEvents(r, used, first) {
-    const n = r.int(6, 8), out = [];
+    const n = r.int(6, 8), two = n === 8 && !first, out = []; // the longest meets have a relay at both ends
     let sex = r() < 0.5 ? 'F' : 'M';
-    while (out.length < n - 1) {
+    while (out.length < n - (two ? 2 : 1)) {
       const pool = INDIV.filter(e => e.sex === sex && !out.includes(e.id) && !(first && e.dist > 200) && !(e.dist >= 800 && out.some(x => LC.EVENTS[x].dist >= 400)));
-      const strokes = out.map(x => LC.EVENTS[x].stroke);
-      const w = pool.map(e => ({ 50: 3, 100: 3, 200: 2, 400: 1.1, 800: 0.35, 1500: 0.3 })[e.dist] / (1 + 2 * (used[e.id] || 0)) / (1 + strokes.filter(x => x === e.stroke).length));
+      const all = out.map(x => LC.EVENTS[x].stroke), own = out.filter(x => LC.EVENTS[x].sex === sex).map(x => LC.EVENTS[x].stroke);
+      const w = pool.map(e => ({ 50: 3, 100: 3, 200: 2, 400: 1.1, 800: 0.35, 1500: 0.3 })[e.dist] / (1 + 2 * (used[e.id] || 0)) / (1 + all.filter(x => x === e.stroke).length) / (own.includes(e.stroke) ? 25 : 1)); // spread the strokes so everyone gets a turn
       let x = r() * sum(w), i = 0; while (i < w.length - 1 && (x -= w[i]) > 0) i++;
       out.push(pool[i].id); used[pool[i].id] = (used[pool[i].id] || 0) + 1; sex = sex === 'F' ? 'M' : 'F';
     }
-    const rel = LC.EVENT_LIST.filter(e => e.relay && !(first && e.legDist > 100)).map(e => e.id).sort((a, b) => (used[a] || 0) - (used[b] || 0));
-    const least = rel.filter(id => (used[id] || 0) === (used[rel[0]] || 0)), id = r.pick(least);
-    used[id] = (used[id] || 0) + 1; out.push(id);
-    return out;
+    const relay = kind => {
+      const rel = LC.EVENT_LIST.filter(e => e.relay && !(first && e.legDist > 100) && (!kind || e.stroke === kind)).map(e => e.id).sort((a, b) => (used[a] || 0) - (used[b] || 0));
+      const id = r.pick(rel.filter(x => (used[x] || 0) === (used[rel[0]] || 0))); used[id] = (used[id] || 0) + 1; out.push(id);
+    };
+    if (two) { relay('medley'); relay('free'); } else relay();
+    return orderEvents(out);
   }
   function newLeague(S, r) {
     const tier = S.team.tier, list = shuffle(r, TEAMS[tier].filter(t => t.short !== S.team.short)).slice(0, 9);
@@ -976,7 +1118,9 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
   }
   function startSeason(S, r) {
     const tier = S.team.tier;
-    for (const t of S.league) t.strength = r2(clamp(t.strength + (r.norm() * 0.8 + (S.champ && S.champ.place === 1 ? 0.6 : 0)) * SPREAD[tier], TIER_R[tier] + DIFF[S.difficulty] - 6 * SPREAD[tier], TIER_R[tier] + DIFF[S.difficulty] + 7 * SPREAD[tier]));
+    for (const t of S.league) t.strength = r2(clamp(t.strength + r.norm() * 0.8 * SPREAD[tier] - (t.heat || 0), TIER_R[tier] + DIFF[S.difficulty] - 6 * SPREAD[tier], TIER_R[tier] + DIFF[S.difficulty] + 7 * SPREAD[tier]));
+    // The better you do, the harder they work: the strongest teams react most
+    S.league.slice().sort((a, b) => b.strength - a.strength).forEach((t, i) => { t.heat = r2(HEAT.up * S.heat * SPREAD[tier] * (i < 3 ? 1.2 : 0.8)); t.strength = r2(t.strength + t.heat); });
     const order = S.league.slice().sort((a, b) => a.strength - b.strength), used = {}, first = S.season === 1;
     const four = shuffle(r, [order[1 + r.int(0, 2)], order[4], order[6], order[r.int(7, 8)]]);
     if (first) four.splice(0, 4, order[4], order[2], order[6], order[7]); // the first dual is an even match
@@ -990,8 +1134,9 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     const mine = avg(S.roster.map(rate)) - 2.5, better = top.filter(t => t.strength > mine).length, place = clamp(better + 1, 2, 6);
     S.goal = { place, credits: 60 + 40 * tier, text: `Finish in the top ${place} at the ${C.champsName(S)}` };
     Object.assign(S, { week: 1, trained: false, phase: 'week', meetRun: null, record: { w: 0, l: 0 }, seasonPbs: 0, champ: null, offers: null, weekPlan: { focus: 'technique', effort: 2 } });
+    S.proj.s = {}; markLast(S);
     for (const s of S.roster) Object.assign(s, { r0: r2(rate(s)), points: 0, wins: 0, pbs: 0, rested: false });
-    makeProspects(S, r); S.inbox = S.inbox.filter(x => !x.done && x.keep);
+    makeProspects(S, r, { alum: S.season > 1 && !S.coach.history.some(h => h.team === S.team.name) }); S.inbox = S.inbox.filter(x => !x.done && x.keep);
     addInbox(S, r);
     for (const id in S.rivalries) if (S.season - S.rivalries[id].s > 1 || S.rivalries[id].w + S.rivalries[id].l < 2) delete S.rivalries[id];
   }
@@ -1005,13 +1150,13 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
       team: { name: t.name, short: t.short, c1: t.c1, c2: t.c2, tier: 1, prestige: 20 }, credits: { easy: 300, normal: 200, hard: 120 }[difficulty] || 200,
       roster: [], facilities: { pool: 1, gym: 1, recovery: 1, dorm: 1 }, season: 1, week: 1, schedule: [], weekPlan: { focus: 'technique', effort: 2 }, trained: false,
       prospects: [], inbox: [], teamRecords: {}, rng: (seed == null ? Date.now() ^ Math.floor(Math.random() * 1e9) : seed) >>> 0, settings: { sound: true, autoSlow: true, strictStarts: false },
-      difficulty: DIFF[difficulty] == null ? 'normal' : difficulty, phase: 'week', meetRun: null, nextId: 1, seen: [], bestEver: {}, worldRecords: {}, meetRecords: {}, rivalries: {}, league: [], lastSeason: null, lastMeet: null, offers: null };
+      difficulty: DIFF[difficulty] == null ? 'normal' : difficulty, phase: 'week', meetRun: null, nextId: 1, seen: [], bestEver: {}, worldRecords: {}, meetRecords: {}, rivalries: {}, league: [], lastSeason: null, lastMeet: null, offers: null, ...FRESH() };
     const r = rnd(S); for (let i = 0; i < 3; i++) r();
-    newRoster(S, r, TIER_R[1] - 2.5, 12);
+    newRoster(S, r, TIER_R[1] - 2.3, 12);
     // each starter club has a flavour
-    for (const s of S.roster) { const i = teamIndex | 0; if (i === 0) s.speed = r2(s.speed + 2.5); else if (i === 1) s.endur = r2(s.endur + 2.5); else s.tech = r2(s.tech + 6); setStar(s, 1); }
+    for (const s of S.roster) { const i = teamIndex | 0; if (i === 0) s.speed = r2(s.speed + 2.5); else if (i === 1) s.endur = r2(s.endur + 2.5); else s.tech = r2(s.tech + 6); setStar(s, 1); joined(S, s); s.club0 = true; }
     newLeague(S, r); for (const t of S.league) t.strength = r2(t.strength - 0.5); // a kind first season
-    oldRecords(S, r); startSeason(S, r);
+    oldRecords(S, r); syncRecords(S, 0); startSeason(S, r);
     return S;
   };
 
@@ -1020,7 +1165,7 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     if (S.phase === 'offers') return S.lastSeason;
     if (S.phase !== 'offseason') return null;
     const r = rnd(S), tier = S.team.tier, champ = S.champ || { place: 8, name: C.champsName(S), medals: 0 };
-    const person = (s, text) => ({ id: s.id, name: fullName(s), text });
+    const person = (s, text) => { const { score, ...f } = farewell(S, s, true); return { ...f, text }; };
     const improved = S.roster.map(s => ({ id: s.id, name: fullName(s), from: Math.round(s.r0 || rate(s)), to: Math.round(rate(s)), delta: Math.round((rate(s) - (s.r0 || rate(s))) * 10) / 10 })).filter(x => x.delta > 0).sort((a, b) => b.delta - a.delta).slice(0, 5);
     const awards = [], by = f => S.roster.slice().sort((a, b) => f(b) - f(a))[0];
     const top = by(s => s.points || 0), pbs = by(s => s.pbs || 0), happy = by(s => s.morale);
@@ -1028,24 +1173,25 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     if (improved[0]) awards.push({ title: 'Most improved', name: improved[0].name, text: `Overall ${improved[0].from} to ${improved[0].to}` });
     if (pbs.pbs) awards.push({ title: 'Best-time machine', name: fullName(pbs), text: `${pbs.pbs} best times` });
     awards.push({ title: r.pick(['Golden kickboard', 'Dry towel award', 'Loudest on deck', 'Last out of the shower']), name: fullName(happy), text: 'Voted by the team' });
-    const graduated = [], retired = [], stay = [];
+    const graduated = [], retired = [], stay = [], gone = new Set(C.leaving(S).map(x => x.id));
     for (const s of S.roster) {
-      s.age++;
-      if (tier <= 2) (s.age >= 19 ? graduated : stay).push(s);
-      else if (tier <= 4) { if (s.yr >= 3) graduated.push(s); else { s.yr++; s.year = YEARS[s.yr]; stay.push(s); } }
-      else if (retired.length < 4 && s.age >= 27 && r() < (s.age >= 33 ? 0.9 : s.age >= 30 ? 0.4 : 0.12)) retired.push(s); else stay.push(s);
+      if (gone.has(s.id)) { (tier === 5 ? retired : graduated).push(s); continue; }
+      stay.push(s); s.age++; s.cw = (s.cw || 0) + (s.wins || 0); s.wins = 0;
+      if (s.yr != null) { s.yr++; s.year = YEARS[s.yr]; }
       for (const k in C.STATS) { // a summer of growing, or of getting older
         if (tier === 5 && s.age >= 30) s[k] = r2(s[k] - 0.5 - r() * 0.5); else s[k] = r2(Math.min(99, s[k] + clamp(room(s, k) / 14, 0, 1) * (s.age < 18 ? 1 : 0.6) * r()));
       }
     }
     const GO = tier <= 2 ? ['off to college with a bag full of odd goggles', 'has aged out of the club and promises to visit', 'is moving on, and leaves you a lucky cap'] : ['graduated, and will miss the pool but not the alarm', 'graduated with honors in chlorine', 'graduated and is already asking about masters swimming'];
     const RE = ['retired to a warm lake', 'retired and has discovered sleeping in', 'retired, and now coaches the under-tens'];
-    S.roster = stay;
+    const left = graduated.concat(retired); S.hall = hallOf(S, left.map(s => farewell(S, s, true))); remember(S, graduated);
+    const rows = [graduated.map((s, i) => person(s, GO[(S.season + i) % GO.length])), retired.map((s, i) => person(s, RE[(S.season + i) % RE.length]))];
+    S.roster = stay; S.heat = r2(clamp(S.heat + (champ.place === 1 ? HEAT.win[S.difficulty] || 1 : champ.place === 2 ? HEAT.lose / 2 : HEAT.lose), 0, HEAT.max));
     const record = `${S.record.w}-${S.record.l}`;
     S.coach.history.push({ season: S.season, team: S.team.name, tier, record, champPlace: champ.place });
     const text = champ.place === 1 ? 'A title season. The trophy does not fit on the shelf, so you moved the shelf.' : champ.place <= 3 ? 'A podium season. People are starting to learn your name.' : champ.place <= 5 ? 'A solid season with room to drop time.' : 'A learning season. The kind you laugh about later.';
     S.lastSeason = { summary: { season: S.season, team: S.team.name, tier, record, champPlace: champ.place, champName: champ.name, medals: champ.medals, pbs: S.seasonPbs, credits: S.credits, goalMet: champ.place <= S.goal.place, goal: S.goal.text, rep: Math.round(S.coach.rep), text },
-      graduated: graduated.map((s, i) => person(s, GO[(S.season + i) % GO.length])), retired: retired.map((s, i) => person(s, RE[(S.season + i) % RE.length])), improved, awards };
+      graduated: rows[0], retired: rows[1], improved, awards };
     S.phase = 'offers'; S.inbox = []; S.offers = makeOffers(S, r);
     return S.lastSeason;
   };
@@ -1057,6 +1203,20 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     if (tier < 5 && tier > 1 && r() < 0.35) add(tier, 1);
     return out;
   }
+  C.canRetire = S => S.season >= 5 && (S.phase === 'offseason' || S.phase === 'offers');
+  C.retire = function (S) {
+    if (!C.canRetire(S)) return { ok: false, career: null };
+    if (S.phase === 'offseason') C.endSeason(S);
+    const H = S.coach.history, gold = S.coach.trophies.filter(t => t.place === 1), games = H.filter(h => h.tier === 5 && h.season % 4 === 0), T = S.tally, n = f => sum(H.map(h => +String(h.record).split('-')[f] || 0));
+    const top = gold.filter(t => t.tier === 5), won = x => top.some(t => t.name === x), level = Math.max(S.team.tier, ...H.map(h => h.tier));
+    const title = won('The Games') && top.length >= 4 ? 'A legend on deck' : won('The Games') ? 'Coach of the Games champions' : won('World Championships') ? 'Coach of the world champions' : T.gm ? 'Maker of Games medalists' : T.wr ? 'World record coach' : top.length ? 'Champions of the continent' : level === 5 ? 'National coach'
+      : gold.some(t => t.tier >= 3) ? 'College champion' : gold.length ? 'The coach with the trophy' : level >= 3 ? 'College coach' : 'A coach for life';
+    const wins = n(0), losses = n(1), best = hallOf(S, S.roster.map(s => farewell(S, s, false)));
+    S.career = { title, text: `${S.coach.name} coached ${H.length} seasons, beat ${wins} teams and went into the pool fully dressed ${gold.length === 1 ? 'once' : gold.length ? gold.length + ' times' : 'only by accident'}. The whistle is on its hook. The wet socks are for the next coach.`,
+      seasons: H.length, wins, losses, titles: gold.length, games: games.length, gamesMedals: T.gm, records: T.wr, best: best.map(({ name, line }) => ({ name, line })) };
+    S.phase = 'over'; S.offers = []; S.inbox = []; S.prospects = [];
+    return { ok: true, career: S.career };
+  };
   C.offers = function (S) { if (S.phase === 'offseason') C.endSeason(S); return S.phase === 'offers' ? S.offers : []; };
   C.takeOffer = function (S, i) {
     if (S.phase === 'offseason') C.endSeason(S);
@@ -1066,15 +1226,19 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
     S.season++;
     let text;
     if (o) {
-      const old = S.team.name, t = o.tier; S.team = { ...o.team }; S.credits += o.credits;
+      const old = S.team.name, t = o.tier; S.season--; S.hall = hallOf(S, S.roster.map(s => farewell(S, s, false))); remember(S, S.roster); S.season++;
+      if (t > S.team.tier) for (const k in S.meetRecords) if (k[0] !== String(t)) delete S.meetRecords[k]; // you never go back down
+      S.heat = r2(S.heat * 0.4 + (t === 5 ? 0.8 : 0)); S.proj = { s: {}, l: {} }; S.team = { ...o.team }; S.credits += o.credits;
       const lv = [0, 1, 1, 2, 3, 3][t]; S.facilities = { pool: lv + (t === 2 ? 1 : 0), gym: lv, recovery: lv, dorm: Math.max(1, lv) }; S.prospects = [];
-      newRoster(S, r, TIER_R[t] - 2.5 * SPREAD[t] + S.team.prestige / 60, 12); newLeague(S, r); oldRecords(S, r); S.rivalries = {};
+      newRoster(S, r, TIER_R[t] - 2.5 * SPREAD[t] + S.team.prestige / 60, 12); for (const s of S.roster) joined(S, s); newLeague(S, r); oldRecords(S, r); syncRecords(S, 0); S.rivalries = {};
       text = `Welcome to ${S.team.name}. ${old} send a card signed by everyone, slightly damp.`;
     } else {
       for (const s of S.roster) { s.fatigue = r.int(8, 18); s.taper = 0; s.work = 25; s.injured = 0; s.morale = r2((s.morale + 68) / 2); }
-      S.prospects = []; const added = fillRoster(S, r, 12, TIER_R[S.team.tier] - 2.5 + S.team.prestige / 30);
+      S.prospects = []; const added = fillRoster(S, r, 12, TIER_R[S.team.tier] - 2.5 + S.team.prestige / 30 + (S.proj.l.academy || 0) * 0.8 * SPREAD[S.team.tier]); syncRecords(S, S.season);
       for (const s of S.roster) setStar(s, S.team.tier);
+      const foe = S.league.slice().sort((a, b) => b.strength - a.strength)[0];
       text = added.length ? `Another season with ${S.team.name}. New faces: ${added.map(fullName).join(', ')}.` : `Another season with ${S.team.name}.`;
+      if (S.champ && S.champ.place === 1) text += ` ${foe.name} ${['have hired two more coaches to catch you.', 'have your team photo on their dartboard.', 'now train at 4:30. You did this.'][S.season % 3]}`;
     }
     startSeason(S, r);
     return { ok: true, text };
@@ -1082,15 +1246,40 @@ EXTRA STATE  S.goal {text,place,credits}, S.record {w,l} (teams beaten, teams lo
 
   C._rivalRoster = rivalRoster; // for tests
 
+  const FRESH = () => ({ tally: { duals: [], wr: 0, tr: 0, gm: 0, clean: 0, loyal: 0 }, goalsDone: {}, proj: { s: {}, l: {} }, alumni: [], hall: [], heat: 0 });
+  function upgradeSave(S) { // a save from the first release: work out what can still be told
+    Object.assign(S, FRESH()); S.league = S.league || []; S.schedule = S.schedule || []; S.coach.history = S.coach.history || []; S.coach.trophies = S.coach.trophies || [];
+    const H = S.coach.history, T = S.tally, tier = S.team.tier, gone = S.phase === 'offers', shorts = {}, season0 = gone ? S.season + 1 : S.season;
+    for (const t in TEAMS) for (const x of TEAMS[t]) shorts[x.name] = x.short;
+    const mine = new Set([S.team.short, ...H.map(h => shorts[h.team])]);
+    T.wr = Object.values(S.worldRecords).filter(x => mine.has(x.team)).length; T.tr = Object.values(S.teamRecords).filter(x => x.season > 0).length;
+    T.duals = [...new Set([...H.filter(h => parseInt(h.record, 10) > 2).map(h => h.tier), ...S.schedule.filter(m => m.kind === 'dual' && m.result && m.result.place === 1).map(() => tier)])];
+    T.clean = H.filter(h => /^\d+-0$/.test(h.record)).length;
+    T.gm = S.coach.trophies.filter(t => t.tier === 5 && t.season % 4 === 0).length;
+    for (let i = H.length - 1; i >= 0 && H[i].team === S.team.name && H[i].champPlace === 1 && S.heat < 3; i--) S.heat++;
+    let came = season0; for (let i = H.length - 1; i >= 0 && H[i].team === S.team.name; i--) came = H[i].season;
+    for (const s of S.roster) { // how long they have been here is a fair guess
+      s.since = Math.max(came, season0 - (tier <= 2 ? Math.max(0, s.age - 15) : tier <= 4 ? s.yr || 0 : Math.max(0, s.age - 21)));
+      if (gone) s.since = Math.min(s.since, S.season); s.cw = gone ? s.wins || 0 : 0; if (gone) s.wins = 0; s.j0 = s.r0 || r2(rate(s)); s.club0 = came === 1 && tier === 1;
+    }
+    const F = new Set(FIRST.F), L = S.lastSeason;
+    if (L) for (const p of (L.graduated || []).concat(L.retired || [])) if (!p.look) Object.assign(p, { look: { skin: hash(p.id, 'skin') % 6, hair: hash(p.id, 'hair') % 6, sex: F.has(String(p.name).split(' ')[0]) ? 'F' : 'M' }, seasons: 1, line: String(p.text || '').replace(/^./, c => c.toUpperCase()) });
+    for (const m of S.schedule) if (!m.done && !(S.phase === 'meet' && m.week === S.week)) m.events = m.kind === 'champs' ? champsOrder() : orderEvents(m.events); // a meet under way keeps its order
+    if (S.phase !== 'offers') markLast(S);
+    for (const g of C.longGoals(S)) if (g.progress >= 1) S.goalsDone[g.id] = S.season; // done before anyone was counting
+  }
+
   C.migrate = function (S) {
     if (!S || typeof S !== 'object' || !S.team || !S.roster) return null;
     const d = { v: 1, inbox: [], prospects: [], seen: [], bestEver: {}, worldRecords: {}, meetRecords: {}, teamRecords: {}, rivalries: {}, record: { w: 0, l: 0 }, seasonPbs: 0, credits: 0, difficulty: 'normal', phase: 'week', meetRun: null, lastSeason: null, lastMeet: null, offers: null, trained: false, weekPlan: { focus: 'technique', effort: 2 }, goal: { place: 5, credits: 100, text: 'Finish in the top 5 at the championship' } };
     for (const k in d) if (S[k] === undefined) S[k] = d[k];
     S.settings = { sound: true, autoSlow: true, strictStarts: false, ...S.settings };
     S.nextId = S.nextId || 100000;
+    if (!S.tally) upgradeSave(S);
     if (S.phase === 'offers' && !S.offers) S.offers = [];
     if (S.phase === 'meet' && !S.meetRun) S.phase = 'week';
     for (const s of S.roster) { if (s.work == null) s.work = 25; if (!s.best) s.best = {}; if (s.xp == null) s.xp = 0; if (s.trust == null) s.trust = 55; }
+    syncRecords(S, S.season);
     return S;
   };
 })(typeof window !== 'undefined' ? window : globalThis);
