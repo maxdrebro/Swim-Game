@@ -238,7 +238,7 @@
     const last = DB.slots.map((d, i) => [d, i]).filter(x => x[0]).sort((x, y) => (y[0].savedAt || 0) - (x[0].savedAt || 0))[0];
     const key = (a, label, small, ic, cls = '', attr = '') => `<button class="tkey ${cls}" data-a="${a}" ${attr}>${ic ? icon(ic) : ''}<span><b>${label}</b>${small ? `<small>${small}</small>` : ''}</span></button>`;
     el.innerHTML = `<canvas aria-hidden="true"></canvas><h1 class="logo" aria-label="${NAME.join(' ')}"><span aria-hidden="true">${NAME[0]}</span><b aria-hidden="true">${NAME[1]}</b></h1>
-      <div class="keys">${key('open', 'Practice', '', 'stopwatch', '', 'data-id="practice"')}${last ? key('continue', 'Continue', `${esc(last[0].name)}, season ${last[0].S.season | 0}`, '', 'main', `data-v="${last[1]}"`) + key('slots', 'My games', '', 'trophy') : key('slots', 'Play', '', '', 'main')}</div>`;
+      <div class="keys">${key('open', 'Practice', '', 'stopwatch', '', 'data-id="practice"')}${last ? key('continue', 'Continue', `${esc(last[0].name)}, season ${last[0].S.season | 0}`, '', 'main', `data-v="${last[1]}"`) + key('slots', 'My games', '', 'trophy') : key('slots', 'Play', '', '', 'main') + key('lessons', 'How to swim', '', 'whistle')}</div>`;
     if (titleScene) titleScene.stop();
     try { titleScene = Art.title(el.querySelector('canvas')); } catch (e) { titleScene = null; }
   }
@@ -703,7 +703,7 @@
   function lesson(kind, then) {
     const next = () => kind === 'swim' ? (draw(true), pop(`<h2 class="px l">Nice swim</h2><p class="big">Learn fly, back and breast too?</p><p class="dim">Fly and breaststroke use both thumbs at once.</p><div class="acts">${btn('lessonend', 'Not now')}${go('lessonmore', 'Learn them')}</div>`, { stay: true }), afterLesson = then) : then();
     if (!LC.RaceView.tutorial) return then();
-    closeRace(); closePop(); if (titleScene) { titleScene.stop(); titleScene = null; } $('race').hidden = false; $('race').innerHTML = '<div></div>'; $('app').inert = true; let over = false;
+    closeRace(); closePop(); $('title').hidden = true; if (titleScene) { titleScene.stop(); titleScene = null; } $('race').hidden = false; $('race').innerHTML = '<div></div>'; $('app').inert = true; let over = false;
     race = LC.RaceView.tutorial($('race').firstChild, kind, { settings: settings(), onDone: r => { if (over) return; over = true; closeRace(); r === null ? then() : next(); } });
   }
   let afterLesson = null;
@@ -805,7 +805,7 @@
     set(d) { DB.settings[d.id] = !DB.settings[d.id]; applySound(); try { LC.Audio.unlock(); } catch (e) { /* no sound */ } changed(); },
     prwho() { const p = prac(), L = swimmers(); if (L.length < 2) return toast('Start a swimmer career and you can bring them here.'); p.who = L[(L.findIndex(w => w.k === whoNow(p).k) + 1) % L.length].k; Save.now(); draw(false); },
     ghost() { DB.settings.ghost = DB.settings.ghost === false; Save.now(); draw(false); },
-    lessons() { pop(`<h2 class="px l">Tutorials</h2><div class="g2">${btn('learn', 'Learn to swim', '', 'data-v="swim"')}${btn('learn', 'Fly, back and breast', '', 'data-v="strokes"')}</div><div class="acts">${btn('close', 'Not now')}</div>`); },
+    lessons() { const t = route.name === 'title'; pop(`<h2 class="px l">${t ? 'How to swim' : 'Tutorials'}</h2><div class="${t ? 'st' : 'g2'}">${btn('learn', 'Learn to swim', '', 'data-v="swim"')}${btn('learn', 'Fly, back and breast', '', 'data-v="strokes"')}${t ? btn('learn', 'Learn to coach', '', 'data-v="coach"') : ''}</div><div class="acts">${btn('close', 'Not now')}</div>`); },
     learn(d) { lesson(d.v, () => draw(true)); }, lessonmore() { const f = afterLesson; lesson('strokes', f); }, lessonend() { closePop(); afterLesson?.(); },
     async makecode() {
       const c = await makeCode(); pop(`<h2 class="px">Your save code</h2><textarea class="field" id="code" readonly>${c}</textarea><p class="dim">${plural(DB.slots.filter(Boolean).length, 'game')} in this code.</p><div class="acts">${btn('close', 'Close')}${go('copycode', 'Copy')}</div>`);
